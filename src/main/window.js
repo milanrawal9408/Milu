@@ -33,6 +33,14 @@ export function createIslandWindow() {
     win.show()
   })
 
+  win.webContents.on('did-finish-load', () => {
+    console.log('[Window] Renderer did-finish-load successfully')
+  })
+
+  win.webContents.on('console-message', (_event, _level, message) => {
+    console.log(`[Renderer Console] ${message}`)
+  })
+
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https:') || url.startsWith('http:')) {
       shell.openExternal(url)

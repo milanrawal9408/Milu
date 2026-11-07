@@ -1,7 +1,6 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { createIslandWindow } from './window.js'
-import { registerAllHandlers } from './ipc/index.js'
-import { getDatabase, closeDatabase } from './db/index.js'
+import { registerIpcHandlers } from './ipc/index.js'
 
 let mainWindow = null
 
@@ -19,15 +18,8 @@ if (!gotTheLock) {
   })
 
   app.whenReady().then(() => {
-    // Initialize Database
-    try {
-      getDatabase()
-    } catch (err) {
-      console.error('[Main] Failed to initialize SQLite database:', err)
-    }
-
-    // Register IPC Handlers
-    registerAllHandlers(ipcMain, () => mainWindow)
+    // Register secure IPC handlers
+    registerIpcHandlers(ipcMain, () => mainWindow)
 
     // Create Main Island Window
     mainWindow = createIslandWindow()
@@ -39,14 +31,9 @@ if (!gotTheLock) {
     })
   })
 
-  app.on('before-quit', () => {
-    closeDatabase()
-  })
-
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') {
       app.quit()
     }
   })
 }
-
