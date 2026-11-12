@@ -1,24 +1,74 @@
-import { BrowserWindow, shell } from 'electron'
+import { BrowserWindow, shell, screen } from 'electron'
 import path from 'path'
 import fs from 'fs'
 import { fileURLToPath } from 'url'
+import { initFullscreenDetection } from './fullscreenDetector.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+export const ISLAND_CONFIG = {
+  width: 500,
+  height: 280
+}
+
+/**
+ * Calculates window bounds centered horizontally at the top edge of the target display.
+ * Uses targetDisplay.bounds to ensure flush attachment to the physical top display bezel.
+ * The native window is permanently sized to contain both the compact island and the expanded navigation panel.
+ * @param {BrowserWindow | null} win
+ * @returns {{ x: number, y: number, width: number, height: number }}
+ */
+export function getIslandBounds(win = null) {
+  let targetDisplay = null
+
+  if (win && !win.isDestroyed()) {
+    try {
+      targetDisplay = screen.getDisplayMatching(win.getBounds())
+    } catch {
+      targetDisplay = null
+    }
+  }
+
+  if (!targetDisplay) {
+    try {
+      const cursorPoint = screen.getCursorScreenPoint()
+      targetDisplay = screen.getDisplayNearestPoint(cursorPoint)
+    } catch {
+      targetDisplay = screen.getPrimaryDisplay()
+    }
+  }
+
+  // Use bounds to anchor directly to the physical top bezel with zero gap, centered horizontally
+  const { x, y, width: screenWidth } = targetDisplay.bounds
+  const winX = Math.round(x + (screenWidth - ISLAND_CONFIG.width) / 2)
+  const winY = Math.round(y)
+
+  return {
+    x: winX,
+    y: winY,
+    width: ISLAND_CONFIG.width,
+    height: ISLAND_CONFIG.height
+  }
+}
 
 export function createIslandWindow() {
   const preloadMjs = path.join(__dirname, '../preload/index.mjs')
   const preloadJs = path.join(__dirname, '../preload/index.js')
   const preloadPath = fs.existsSync(preloadMjs) ? preloadMjs : preloadJs
 
+  const initialBounds = getIslandBounds()
+
   const win = new BrowserWindow({
-    width: 440,
-    height: 640,
-    minWidth: 380,
-    minHeight: 500,
+    x: initialBounds.x,
+    y: initialBounds.y,
+    width: initialBounds.width,
+    height: initialBounds.height,
     frame: false,
     transparent: true,
-    hasShadow: true,
+    hasShadow: false,
+    resizable: false,
     alwaysOnTop: true,
+    skipTaskbar: true,
     show: false,
     backgroundColor: '#00000000',
     webPreferences: {
@@ -29,12 +79,39 @@ export function createIslandWindow() {
     }
   })
 
+  // Set floating level above standard windows without aggressive screen-saver elevation
+  win.setAlwaysOnTop(true, 'floating')
+
+  // Initialize in click-through mode from frame 1 so transparent areas never block underlying apps
+  win.setIgnoreMouseEvents(true, { forward: true })
+
+  // Initialize Windows full-screen application detection
+  initFullscreenDetection(win)
+
   win.on('ready-to-show', () => {
     win.show()
   })
 
+  // Multi-display & resolution change handler: reposition gracefully to active display top-center
+  const handleDisplayChange = () => {
+    if (win && !win.isDestroyed()) {
+      const newBounds = getIslandBounds(win)
+      win.setBounds(newBounds)
+    }
+  }
+
+  screen.on('display-metrics-changed', handleDisplayChange)
+  screen.on('display-added', handleDisplayChange)
+  screen.on('display-removed', handleDisplayChange)
+
+  win.on('closed', () => {
+    screen.removeListener('display-metrics-changed', handleDisplayChange)
+    screen.removeListener('display-added', handleDisplayChange)
+    screen.removeListener('display-removed', handleDisplayChange)
+  })
+
   win.webContents.on('did-finish-load', () => {
-    console.log('[Window] Renderer did-finish-load successfully')
+    console.log('[Window] Island renderer did-finish-load successfully')
   })
 
   win.webContents.on('console-message', (_event, _level, message) => {
@@ -65,4 +142,14 @@ export function createIslandWindow() {
   }
 
   return win
+}
+
+export function expandIslandWindow(win) {
+  if (!win || win.isDestroyed()) return null
+  return win.getBounds()
+}
+
+export function collapseIslandWindow(win) {
+  if (!win || win.isDestroyed()) return null
+  return win.getBounds()
 }

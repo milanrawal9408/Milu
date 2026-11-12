@@ -8,6 +8,7 @@ let mainWindow = null
 const gotTheLock = app.requestSingleInstanceLock()
 
 if (!gotTheLock) {
+  console.log('[Main] Another instance of Milu is already running. Exiting secondary process.')
   app.quit()
 } else {
   app.on('second-instance', () => {

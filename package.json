@@ -36,6 +36,9 @@
     "files": [
       "out/**/*"
     ],
+    "extraResources": [
+      "resources/fullscreen-detector.exe"
+    ],
     "win": {
       "target": [
         "nsis",
