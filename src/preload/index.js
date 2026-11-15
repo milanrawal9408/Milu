@@ -33,5 +33,44 @@ contextBridge.exposeInMainWorld('api', {
       ipcRenderer.on('island:request-collapse', listener)
       return () => ipcRenderer.removeListener('island:request-collapse', listener)
     }
+  },
+
+  // Startup greeting coordination methods
+  greeting: {
+    claimStartupGreeting: () => ipcRenderer.invoke('greeting:claim-startup'),
+    resetSession: () => ipcRenderer.invoke('greeting:reset-session'),
+    isFullscreenSuppressed: () => ipcRenderer.invoke('app:is-fullscreen-suppressed'),
+    onTriggerDelayed: (callback) => {
+      const listener = () => callback()
+      ipcRenderer.on('greeting:trigger-delayed', listener)
+      return () => ipcRenderer.removeListener('greeting:trigger-delayed', listener)
+    }
+  },
+
+  // Durable settings persistence methods (settings.json in userData)
+  settings: {
+    getSync: (key) => ipcRenderer.sendSync('settings:get-sync', key),
+    get: (key) => ipcRenderer.invoke('settings:get', key),
+    set: (payload) => ipcRenderer.invoke('settings:set', payload),
+    setSync: (payload) => ipcRenderer.sendSync('settings:set-sync', payload)
+  },
+
+  // Windows GSMTC Media Session Controls & Metadata
+  media: {
+    getState: () => ipcRenderer.invoke('media:get-state'),
+    play: () => ipcRenderer.invoke('media:play'),
+    pause: () => ipcRenderer.invoke('media:pause'),
+    toggle: () => ipcRenderer.invoke('media:toggle'),
+    next: () => ipcRenderer.invoke('media:next'),
+    prev: () => ipcRenderer.invoke('media:prev'),
+    seek: (seconds) => ipcRenderer.invoke('media:seek', seconds),
+    onStateChange: (callback) => {
+      if (typeof callback !== 'function') return () => {}
+      const listener = (_event, state) => callback(state)
+      ipcRenderer.on('media:state-changed', listener)
+      return () => {
+        ipcRenderer.removeListener('media:state-changed', listener)
+      }
+    }
   }
 })

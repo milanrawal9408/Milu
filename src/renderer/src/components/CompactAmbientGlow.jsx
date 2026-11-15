@@ -30,13 +30,13 @@ export default function CompactAmbientGlow({
         duration: 0.2,
         ease: [0.16, 1, 0.3, 1]
       }}
-      className={`absolute inset-0 w-full h-full pointer-events-none overflow-hidden rounded-b-[20px] select-none ${
+      className={`absolute inset-0 w-full h-full pointer-events-none overflow-hidden rounded-b-[22px] select-none ${
         isNavigationOpen ? 'milu-paused' : ''
       }`}
       style={{ zIndex: 5 }}
     >
       {enabled ? (
-        <div className="absolute inset-0 w-full h-full pointer-events-none overflow-hidden rounded-b-[20px]">
+        <div className="absolute inset-0 w-full h-full pointer-events-none overflow-hidden rounded-b-[22px]">
           {/* Organic Animated Mask Shaper (Gentle undulation, curved crests & eye dip, zero lines) */}
           <div className="milu-organic-mask-shaper">
             {/* Base Flowing Color Field (Cyan -> Electric Blue -> Violet -> Soft Pink) */}
@@ -63,10 +63,10 @@ export default function CompactAmbientGlow({
             }}
           />
           <div
-            className="absolute inset-x-8 bottom-0 h-[6px] pointer-events-none"
+            className="absolute inset-x-8 bottom-0 h-[6.6px] pointer-events-none"
             style={{
               background:
-                'radial-gradient(ellipse 80px 6px at 50% 100%, rgba(255, 255, 255, 0.035) 0%, transparent 100%)'
+                'radial-gradient(ellipse 88px 6.6px at 50% 100%, rgba(255, 255, 255, 0.035) 0%, transparent 100%)'
             }}
           />
         </div>

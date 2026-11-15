@@ -1,230 +1,345 @@
-import React, { useState, useEffect, useRef } from 'react'
-import { motion } from 'framer-motion'
+import React from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
 import {
   Play,
   Pause,
   SkipBack,
   SkipForward,
-  Volume2,
-  VolumeX,
-  Music2
+  Headphones
 } from 'lucide-react'
-
-const PLAYLIST = [
-  {
-    id: 1,
-    title: 'Midnight Echoes',
-    artist: 'Milu Lo-Fi',
-    duration: 184, // 3:04
-    coverGradient: 'from-cyan-500/30 via-indigo-500/30 to-purple-500/30',
-    accentColor: '#38bdf8'
-  },
-  {
-    id: 2,
-    title: 'Starlit Workspace',
-    artist: 'Milu Ambient',
-    duration: 215, // 3:35
-    coverGradient: 'from-emerald-500/30 via-teal-500/30 to-cyan-500/30',
-    accentColor: '#10b981'
-  },
-  {
-    id: 3,
-    title: 'Neon Rain Companion',
-    artist: 'Chillhop Lab',
-    duration: 162, // 2:42
-    coverGradient: 'from-purple-500/30 via-pink-500/30 to-rose-500/30',
-    accentColor: '#a855f7'
-  }
-]
+import { useMediaSession } from '../../hooks/useMediaSession.js'
+import VinylPlayer from './VinylPlayer.jsx'
 
 function formatTime(seconds) {
-  const m = Math.floor(seconds / 60)
-  const s = Math.floor(seconds % 60)
+  if (!seconds || !Number.isFinite(seconds) || seconds < 0) return '0:00'
+  const totalSeconds = Math.floor(seconds)
+  const m = Math.floor(totalSeconds / 60)
+  const s = totalSeconds % 60
   return `${m}:${s < 10 ? '0' : ''}${s}`
 }
 
-export default function MusicModule() {
-  const [trackIndex, setTrackIndex] = useState(0)
-  const [isPlaying, setIsPlaying] = useState(false)
-  const [currentTime, setCurrentTime] = useState(42)
-  const [isMuted, setIsMuted] = useState(false)
+function formatSourceApp(raw) {
+  if (!raw) return ''
+  const lower = raw.toLowerCase()
+  if (lower.includes('spotify')) return 'Spotify'
+  if (lower.includes('brave')) return 'Brave'
+  if (lower.includes('chrome')) return 'Chrome'
+  if (lower.includes('edge') || lower.includes('msedge')) return 'Edge'
+  if (lower.includes('apple')) return 'Apple Music'
+  if (lower.includes('firefox')) return 'Firefox'
+  if (lower.includes('vlc')) return 'VLC'
+  if (lower.includes('screensketch')) return 'Snipping Tool'
+  const clean = raw.split('.')[0]
+  return clean.length > 0 ? clean : raw
+}
 
-  const currentTrack = PLAYLIST[trackIndex]
-  const timerRef = useRef(null)
+export default function MusicModule({ eyeColor: propEyeColor }) {
+  const resolvedEyeColor = propEyeColor || (() => {
+    try {
+      const fromSettings = window.api?.settings?.getSync?.('eyeColor')
+      if (fromSettings) return fromSettings
+      const saved = localStorage.getItem('milu_companion_eye_color')
+      if (saved) return saved
+    } catch {}
+    return '#38bdf8'
+  })()
+  const {
+    hasMedia,
+    sourceApp,
+    title,
+    artist,
+    album,
+    isPlaying,
+    isPaused,
+    duration,
+    currentPosition,
+    artwork,
+    canPlay,
+    canPause,
+    canNext,
+    canPrev,
+    canSeek,
+    toggle,
+    next,
+    prev,
+    seek
+  } = useMediaSession()
 
-  useEffect(() => {
-    if (isPlaying) {
-      timerRef.current = setInterval(() => {
-        setCurrentTime((prev) => {
-          if (prev >= currentTrack.duration) {
-            setTrackIndex((i) => (i + 1) % PLAYLIST.length)
-            return 0
-          }
-          return prev + 1
-        })
-      }, 1000)
-    } else {
-      if (timerRef.current) clearInterval(timerRef.current)
-    }
-
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current)
-    }
-  }, [isPlaying, currentTrack.duration])
-
-  const togglePlay = (e) => {
+  const handleToggle = (e) => {
     e.stopPropagation()
-    setIsPlaying((prev) => !prev)
+    toggle()
   }
 
   const handlePrev = (e) => {
     e.stopPropagation()
-    setCurrentTime(0)
-    setTrackIndex((i) => (i - 1 + PLAYLIST.length) % PLAYLIST.length)
+    if (canPrev) prev()
   }
 
   const handleNext = (e) => {
     e.stopPropagation()
-    setCurrentTime(0)
-    setTrackIndex((i) => (i + 1) % PLAYLIST.length)
+    if (canNext) next()
   }
 
   const handleSeek = (e) => {
     e.stopPropagation()
+    if (!canSeek || duration <= 0) return
+
     const rect = e.currentTarget.getBoundingClientRect()
     const clickX = e.clientX - rect.left
     const percent = Math.max(0, Math.min(1, clickX / rect.width))
-    setCurrentTime(Math.round(percent * currentTrack.duration))
+    seek(percent * duration)
   }
 
-  const toggleMute = (e) => {
-    e.stopPropagation()
-    setIsMuted((prev) => !prev)
-  }
+  const progressPercent = duration > 0
+    ? Math.max(0, Math.min(100, (currentPosition / duration) * 100))
+    : 0
 
-  const progressPercent = (currentTime / currentTrack.duration) * 100
+  const isPlayButtonDisabled = isPlaying ? !canPause : !canPlay
+  const displayTitle = title || (hasMedia ? 'Unknown Track' : '')
+  const displayArtist = artist || (album || (sourceApp || (hasMedia ? 'Unknown Artist' : '')))
+  const displaySource = formatSourceApp(sourceApp)
 
-  return (
-    <div className="w-full flex items-center justify-between px-2.5 select-none">
-      {/* Left: Album Artwork + Equalizer + Metadata */}
-      <div className="flex items-center gap-3">
-        {/* Album Artwork */}
-        <div
-          className={`w-[52px] h-[52px] rounded-xl bg-gradient-to-tr ${currentTrack.coverGradient} border border-white/15 flex items-center justify-center relative overflow-hidden shadow-lg shrink-0`}
-        >
-          {/* Vinyl groove rings */}
-          <div className="absolute inset-1 rounded-lg border border-white/10" />
-          <div className="absolute inset-2.5 rounded-md border border-white/5" />
-
-          {/* Equalizer animation when playing */}
-          {isPlaying ? (
-            <div className="flex items-end gap-0.5 h-5 z-10">
-              {[0.4, 0.8, 0.6, 0.9, 0.5].map((delay, idx) => (
-                <motion.div
-                  key={idx}
-                  className="w-1 bg-white rounded-full"
-                  animate={{
-                    height: ['3px', '16px', '6px', '14px', '3px']
-                  }}
-                  transition={{
-                    repeat: Infinity,
-                    duration: 1.1,
-                    delay: delay,
-                    ease: 'easeInOut'
-                  }}
-                />
-              ))}
-            </div>
-          ) : (
-            <Music2 className="w-5 h-5 text-white/70 relative z-10" />
-          )}
+  // =========================================================================
+  // STATE 1: No Active Media Session
+  // =========================================================================
+  if (!hasMedia) {
+    return (
+      <div className="w-full h-full flex flex-col justify-between py-0.5 px-1.5 select-none">
+        {/* Section A: Header */}
+        <div className="w-full flex items-center justify-between">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[9px] font-bold tracking-[0.18em] uppercase text-slate-400">
+              Now Playing
+            </span>
+          </div>
         </div>
 
-        {/* Track Details */}
-        <div className="flex flex-col justify-center max-w-[130px]">
-          <span className="text-xs font-semibold text-white truncate drop-shadow-sm leading-snug">
-            {currentTrack.title}
+        {/* Section B: Main music content */}
+        <div className="w-full flex items-center gap-4 my-auto">
+          {/* Left: Static Turntable Vinyl Presentation */}
+          <VinylPlayer
+            isPlaying={false}
+            isPaused={false}
+            hasMedia={false}
+            artwork={null}
+            displayTitle="No Media Playing"
+            eyeColor={resolvedEyeColor}
+          />
+
+          {/* Right: Metadata + Disabled Controls */}
+          <div className="flex-1 min-w-0 flex flex-col justify-center">
+            <h3 className="text-sm font-semibold text-slate-300 drop-shadow-sm leading-tight truncate">
+              No Media Playing
+            </h3>
+            <p className="text-xs text-slate-400 leading-snug mt-0.5 truncate">
+              Play audio in Spotify, YouTube, or browser
+            </p>
+            <p className="text-[10px] text-slate-400 font-mono mt-0.5">
+              Waiting for Windows media session
+            </p>
+
+            {/* Inactive Playback Controls */}
+            <div className="flex items-center gap-3.5 mt-2.5">
+              <button
+                type="button"
+                disabled
+                className="p-1.5 rounded-full text-slate-500 opacity-60 cursor-not-allowed"
+                title="Previous (No media)"
+              >
+                <SkipBack className="w-4 h-4 fill-current" />
+              </button>
+              <button
+                type="button"
+                disabled
+                className="w-8 h-8 rounded-full bg-white/20 text-black/40 flex items-center justify-center cursor-not-allowed"
+                title="Play (No media)"
+              >
+                <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+              </button>
+              <button
+                type="button"
+                disabled
+                className="p-1.5 rounded-full text-slate-500 opacity-60 cursor-not-allowed"
+                title="Next (No media)"
+              >
+                <SkipForward className="w-4 h-4 fill-current" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Section C: Timeline Row */}
+        <div className="w-full flex items-center gap-2.5 pt-0.5 opacity-30 select-none cursor-not-allowed">
+          <span className="text-[10px] font-mono text-slate-400 w-7 text-right shrink-0">
+            0:00
           </span>
-          <span className="text-[10px] text-slate-400 truncate leading-tight mt-0.5">
-            {currentTrack.artist}
+          <div className="flex-1 h-1.5 bg-white/10 rounded-full relative overflow-hidden" />
+          <span className="text-[10px] font-mono text-slate-400 w-7 text-left shrink-0">
+            0:00
           </span>
-          <span className="text-[9px] text-cyan-400 font-mono mt-1 flex items-center gap-1.5 leading-none">
-            <span
-              className="w-1.5 h-1.5 rounded-full animate-pulse"
-              style={{ backgroundColor: currentTrack.accentColor }}
-            />
-            {isPlaying ? 'Playing' : 'Paused'}
+        </div>
+      </div>
+    )
+  }
+
+  // =========================================================================
+  // STATE 2: Active Media Session (Playing or Paused)
+  // =========================================================================
+  return (
+    <div className="w-full h-full flex flex-col justify-between py-0.5 px-1.5 select-none">
+      {/* Section A: Header (Playback state communicated visually through turntable) */}
+      <div className="w-full flex items-center justify-between">
+        <div className="flex items-center gap-1.5">
+          <span className="text-[9px] font-bold tracking-[0.18em] uppercase text-slate-400">
+            Now Playing
           </span>
         </div>
       </div>
 
-      {/* Right: Playback Controls & Scrubber */}
-      <div className="flex flex-col justify-center items-end gap-1.5 flex-1 max-w-[195px] pl-2">
-        {/* Button Row - Center-aligned with album artwork */}
-        <div className="flex items-center gap-2">
-          {/* Volume / Mute */}
-          <button
-            type="button"
-            onClick={toggleMute}
-            title={isMuted ? 'Unmute' : 'Mute'}
-            className="p-1 rounded-md text-slate-400 hover:text-white transition-colors"
-          >
-            {isMuted ? (
-              <VolumeX className="w-3.5 h-3.5 text-rose-400" />
-            ) : (
-              <Volume2 className="w-3.5 h-3.5" />
-            )}
-          </button>
+      {/* Section B: Main music content */}
+      <div className="w-full flex items-center gap-4 my-auto">
+        {/* Left: Animated Turntable Vinyl Record Player */}
+        <VinylPlayer
+          isPlaying={isPlaying}
+          isPaused={isPaused}
+          hasMedia={hasMedia}
+          artwork={artwork}
+          displayTitle={displayTitle}
+          eyeColor={resolvedEyeColor}
+        />
 
-          {/* Previous Track */}
-          <button
-            type="button"
-            onClick={handlePrev}
-            title="Previous Track"
-            className="p-1 rounded-md text-slate-300 hover:text-white transition-colors"
+        {/* Right: Metadata + Playback Controls Group */}
+        <div className="flex-1 min-w-0 flex flex-col justify-center">
+          {/* Track Title */}
+          <h3
+            className="text-[13px] font-semibold text-white truncate drop-shadow-sm leading-tight tracking-tight"
+            title={displayTitle}
           >
-            <SkipBack className="w-3.5 h-3.5 fill-current" />
-          </button>
+            {displayTitle}
+          </h3>
 
-          {/* Play / Pause Primary Button */}
-          <button
-            type="button"
-            onClick={togglePlay}
-            title={isPlaying ? 'Pause' : 'Play'}
-            className="w-8 h-8 rounded-full bg-white text-black flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-md shadow-white/20"
+          {/* Artist Name */}
+          <p
+            className="text-[11px] text-slate-300 font-medium truncate mt-0.5 leading-snug"
+            title={displayArtist}
           >
-            {isPlaying ? (
-              <Pause className="w-3.5 h-3.5 fill-current" />
-            ) : (
-              <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-            )}
-          </button>
+            {displayArtist}
+          </p>
 
-          {/* Next Track */}
-          <button
-            type="button"
-            onClick={handleNext}
-            title="Next Track"
-            className="p-1 rounded-md text-slate-300 hover:text-white transition-colors"
-          >
-            <SkipForward className="w-3.5 h-3.5 fill-current" />
-          </button>
+          {/* Secondary Album & Source Information */}
+          {(album || displaySource) && (
+            <p className="text-[9.5px] text-slate-400 truncate mt-0.5 leading-tight flex items-center gap-1.5">
+              {album && (
+                <span className="truncate" title={album}>
+                  {album}
+                </span>
+              )}
+              {album && displaySource && <span className="text-slate-400 text-[8px]">•</span>}
+              {displaySource && (
+                <span className="font-mono text-[9px] uppercase tracking-wider text-cyan-400/80 shrink-0">
+                  {displaySource}
+                </span>
+              )}
+            </p>
+          )}
+
+          {/* Properly Grouped Playback Controls */}
+          <div className="flex items-center gap-3.5 mt-2">
+            {/* Previous Track */}
+            <button
+              type="button"
+              onClick={handlePrev}
+              disabled={!canPrev}
+              title={canPrev ? 'Previous Track' : 'Previous (Unsupported)'}
+              className={`p-1.5 rounded-full transition-all ${
+                canPrev
+                  ? 'text-white/90 hover:text-white hover:bg-white/15 active:scale-95 cursor-pointer'
+                  : 'text-slate-500 opacity-60 cursor-not-allowed'
+              }`}
+            >
+              <SkipBack className="w-4 h-4 fill-current" />
+            </button>
+
+            {/* Primary Prominent Circular Play/Pause Button */}
+            <button
+              type="button"
+              onClick={handleToggle}
+              disabled={isPlayButtonDisabled}
+              title={
+                isPlayButtonDisabled
+                  ? 'Playback control unsupported'
+                  : isPlaying
+                  ? 'Pause'
+                  : 'Play'
+              }
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${
+                isPlayButtonDisabled
+                  ? 'bg-white/30 text-black/50 opacity-30 cursor-not-allowed'
+                  : 'bg-white text-black shadow-md shadow-white/20 hover:scale-105 active:scale-95 hover:bg-slate-100 hover:shadow-cyan-400/20 cursor-pointer'
+              }`}
+            >
+              {isPlaying ? (
+                <Pause className="w-4 h-4 fill-current" />
+              ) : (
+                <Play className="w-4 h-4 fill-current ml-0.5" />
+              )}
+            </button>
+
+            {/* Next Track */}
+            <button
+              type="button"
+              onClick={handleNext}
+              disabled={!canNext}
+              title={canNext ? 'Next Track' : 'Next (Unsupported)'}
+              className={`p-1.5 rounded-full transition-all ${
+                canNext
+                  ? 'text-white/90 hover:text-white hover:bg-white/15 active:scale-95 cursor-pointer'
+                  : 'text-slate-500 opacity-60 cursor-not-allowed'
+              }`}
+            >
+              <SkipForward className="w-4 h-4 fill-current" />
+            </button>
+          </div>
         </div>
+      </div>
 
-        {/* Progress Bar & Timers */}
-        <div className="w-full flex items-center gap-1.5 text-[9px] font-mono text-slate-400">
-          <span className="w-6 text-right">{formatTime(currentTime)}</span>
-          <div
-            onClick={handleSeek}
-            className="flex-1 h-1.5 bg-white/10 hover:bg-white/20 rounded-full cursor-pointer relative overflow-hidden transition-colors"
-          >
+      {/* Section C: Dedicated Full-Width Timeline Row */}
+      <div className="w-full flex items-center gap-2.5 pt-0.5 select-none">
+        {/* Elapsed Time */}
+        <span className="text-[10px] font-mono text-slate-400 w-7 text-right shrink-0">
+          {formatTime(currentPosition)}
+        </span>
+
+        {/* Longer, Dedicated Progress Scrubber */}
+        <div
+          onClick={canSeek ? handleSeek : undefined}
+          title={canSeek ? 'Click to seek' : 'Seek unsupported'}
+          className={`flex-1 h-3 flex items-center relative group ${
+            canSeek ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'
+          }`}
+        >
+          {/* Base Track */}
+          <div className="w-full h-1.5 bg-white/10 group-hover:bg-white/15 rounded-full overflow-hidden relative transition-colors">
+            {/* Cyan-to-Blue Fluid Gradient Fill */}
             <div
-              className="h-full bg-gradient-to-r from-cyan-400 to-indigo-400 rounded-full transition-all duration-150"
+              className="h-full bg-gradient-to-r from-cyan-400 via-sky-400 to-blue-500 rounded-full transition-all duration-150"
               style={{ width: `${progressPercent}%` }}
             />
           </div>
-          <span className="w-6">{formatTime(currentTrack.duration)}</span>
+
+          {/* Interactive Thumb Knob on Hover */}
+          {canSeek && (
+            <div
+              className="absolute top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-white shadow-sm shadow-black/80 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none"
+              style={{ left: `calc(${progressPercent}% - 5px)` }}
+            />
+          )}
         </div>
+
+        {/* Total Duration */}
+        <span className="text-[10px] font-mono text-slate-400 w-7 text-left shrink-0">
+          {formatTime(duration)}
+        </span>
       </div>
     </div>
   )

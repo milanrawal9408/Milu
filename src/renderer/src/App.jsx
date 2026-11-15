@@ -10,6 +10,10 @@ import WaterModule from './components/modules/WaterModule.jsx'
 import ShelfModule from './components/modules/ShelfModule.jsx'
 import SettingsView from './components/SettingsView.jsx'
 import CompactAmbientGlow from './components/CompactAmbientGlow.jsx'
+import CompactNowPlaying from './components/CompactNowPlaying.jsx'
+import GreetingView from './components/GreetingView.jsx'
+import { useStartupGreeting } from './hooks/useStartupGreeting.js'
+import { useMediaSession } from './hooks/useMediaSession.js'
 
 const DEFAULT_EYE_COLOR = '#38bdf8'
 
@@ -69,7 +73,7 @@ function NotchAppearanceGlow({ mode = 'subtle' }) {
   if (mode === 'gradient') {
     // Option B: Pure Black + Stronger Gradient
     return (
-      <div className="pointer-events-none transition-opacity duration-300">
+      <div className="absolute inset-0 pointer-events-none transition-opacity duration-300">
         <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-indigo-950/45 via-purple-950/20 to-transparent" />
         <div className="absolute inset-x-3 bottom-0 h-[2px] bg-gradient-to-r from-transparent via-cyan-300/85 via-blue-400/90 via-purple-400/85 to-transparent blur-[0.5px]" />
         <div className="absolute inset-x-6 bottom-0 h-[10px] bg-gradient-to-r from-transparent via-cyan-400/35 via-indigo-500/45 via-purple-500/40 to-transparent blur-md" />
@@ -79,7 +83,7 @@ function NotchAppearanceGlow({ mode = 'subtle' }) {
 
   // Option A (Default): Pure Black + Subtle Glow
   return (
-    <div className="pointer-events-none transition-opacity duration-300">
+    <div className="absolute inset-0 pointer-events-none transition-opacity duration-300">
       <div className="absolute inset-x-4 bottom-0 h-[1.5px] bg-gradient-to-r from-transparent via-cyan-400/40 via-blue-500/35 to-transparent blur-[0.5px]" />
       <div className="absolute inset-x-8 bottom-0 h-[5px] bg-gradient-to-r from-transparent via-indigo-500/15 via-purple-500/15 to-transparent blur-sm" />
     </div>
@@ -101,6 +105,8 @@ export default function App() {
   // Optional Compact Island Aurora Lighting preference (defaults to enabled)
   const [auroraEnabled, setAuroraEnabled] = useState(() => {
     try {
+      const fromSettings = window.api?.settings?.getSync?.('auroraEnabled')
+      if (typeof fromSettings === 'boolean') return fromSettings
       const saved = localStorage.getItem('milu_aurora_enabled')
       if (saved === 'false') return false
       if (saved === 'true') return true
@@ -113,28 +119,22 @@ export default function App() {
   useEffect(() => {
     try {
       localStorage.setItem('milu_aurora_enabled', String(auroraEnabled))
+      window.api?.settings?.set?.({ key: 'auroraEnabled', value: auroraEnabled })
     } catch (err) {
-      console.error('Failed to save aurora preference to localStorage:', err)
+      console.error('Failed to save aurora preference to storage:', err)
     }
   }, [auroraEnabled])
 
-  // Test & Inspection Hooks
-  useEffect(() => {
-    window.__MILU_SET_OPEN = setIsNavigationOpen
-    window.__MILU_IS_OPEN = isNavigationOpen
-    window.__MILU_ACTIVE_MODULE = activeModule
-    window.__MILU_SET_MODULE = setActiveModule
-    window.__MILU_SET_SETTINGS = setIsSettingsOpen
-    window.__MILU_IS_SETTINGS = isSettingsOpen
-    window.__MILU_SET_AURORA = setAuroraEnabled
-    window.__MILU_AURORA_ENABLED = auroraEnabled
-  }, [isNavigationOpen, activeModule, isSettingsOpen, auroraEnabled])
-
-  // Custom Companion Eye Color State with persistent localStorage support
+  // Custom Companion Eye Color State with durable electron settings.json and fallback
   const [eyeColor, setEyeColor] = useState(() => {
     try {
-      const saved = localStorage.getItem('milu_companion_eye_color')
-      return saved && isValidHex(saved) ? saved : DEFAULT_EYE_COLOR
+      // 1. Authoritative durable settings storage via main process settings.json
+      const fromSettings = window.api?.settings?.getSync?.('eyeColor')
+      if (fromSettings && isValidHex(fromSettings)) {
+        return fromSettings
+      }
+      // If no custom colour was set in settings.json, use the intended default cyan colour
+      return DEFAULT_EYE_COLOR
     } catch {
       return DEFAULT_EYE_COLOR
     }
@@ -145,8 +145,9 @@ export default function App() {
     setHexInput(eyeColor)
     try {
       localStorage.setItem('milu_companion_eye_color', eyeColor)
+      window.api?.settings?.set?.({ key: 'eyeColor', value: eyeColor })
     } catch (err) {
-      console.error('Failed to save eye color to localStorage:', err)
+      console.error('Failed to save eye color to storage:', err)
     }
   }, [eyeColor])
 
@@ -206,9 +207,80 @@ export default function App() {
     window.api?.island?.setExpanded?.(false)
   }
 
+  // Startup Greeting Sequence Orchestration
+  const {
+    greetingPhase,
+    greetingText,
+    isGreetingActive,
+    isWaving
+  } = useStartupGreeting({
+    onExpand: () => {
+      interactionStateRef.current = 'EXPANDED'
+      isNavigationOpenRef.current = true
+      setIsNavigationOpen(true)
+      // Note: Keep native click-through transparent so greeting never blocks user interaction,
+      // and do NOT call island:setExpanded(true) which triggers the hover cursor-leave watchdog!
+    },
+    onCollapse: () => {
+      interactionStateRef.current = 'IDLE'
+      isNavigationOpenRef.current = false
+      setIsNavigationOpen(false)
+      updateIgnoreMouseEvents(true)
+    },
+    onComplete: () => {
+      interactionStateRef.current = 'IDLE'
+      isNavigationOpenRef.current = false
+      setIsNavigationOpen(false)
+      updateIgnoreMouseEvents(true)
+    }
+  })
+
+  const isGreetingActiveRef = useRef(false)
+  useEffect(() => {
+    isGreetingActiveRef.current = isGreetingActive
+  }, [isGreetingActive])
+
+  // Windows GSMTC Media Session Integration
+  const {
+    hasMedia,
+    isPlaying,
+    isMuted,
+    title,
+    artist,
+    artwork
+  } = useMediaSession()
+
+  // Now Playing in compact island shows ONLY when:
+  // - A media session exists (hasMedia)
+  // - Playback status is 'playing' (isPlaying)
+  // - Audio is not muted (!isMuted)
+  // - Island is not expanded (!isNavigationOpen)
+  // - Startup greeting is not actively animating (!isGreetingActive)
+  const showCompactNowPlaying = !isNavigationOpen && !isGreetingActive && hasMedia && isPlaying && !isMuted
+
+  // Test & Inspection Hooks
+  useEffect(() => {
+    window.__MILU_SET_OPEN = setIsNavigationOpen
+    window.__MILU_IS_OPEN = isNavigationOpen
+    window.__MILU_ACTIVE_MODULE = activeModule
+    window.__MILU_SET_MODULE = setActiveModule
+    window.__MILU_SET_SETTINGS = setIsSettingsOpen
+    window.__MILU_IS_SETTINGS = isSettingsOpen
+    window.__MILU_SET_AURORA = setAuroraEnabled
+    window.__MILU_AURORA_ENABLED = auroraEnabled
+    window.__MILU_SET_EYE_COLOR = setEyeColor
+    window.__MILU_EYE_COLOR = eyeColor
+    window.__MILU_HAS_MEDIA = hasMedia
+    window.__MILU_IS_PLAYING = isPlaying
+    window.__MILU_IS_MUTED = isMuted
+    window.__MILU_SHOW_COMPACT_NOW_PLAYING = showCompactNowPlaying
+  }, [isNavigationOpen, activeModule, isSettingsOpen, auroraEnabled, eyeColor, hasMedia, isPlaying, isMuted, showCompactNowPlaying])
+
   // Listen for authoritative collapse requests from the native OS cursor reconciler
   useEffect(() => {
     const cleanup = window.api?.island?.onRequestCollapse?.(() => {
+      // Never collapse during the programmatic startup greeting sequence
+      if (isGreetingActiveRef.current) return
       isPointerInsideRef.current = false
       closeNavigation()
     })
@@ -266,23 +338,26 @@ export default function App() {
   }, [])
 
   /**
-   * Authoritative Layer Hit-Testing
-   * - Compact Island (Layer 1): 220px wide (half-width 110px + 12px ears = 122px), height y in [0, 44px].
-   * - Navigation Panel (Layer 2): 420px wide (half-width 210px + 14px ears = 224px), height y in [0, 190px].
+   * Authoritative Layer Hit-Testing (Experimental +10% Scale)
+   * - Compact Island (Layer 1): 242px wide (half-width 121px + 13.2px ears = 134.2px), height y in [0, 48px].
+   * - Navigation Panel (Layer 2): 462px wide (half-width 231px + 15.4px ears = 246.4px), height y in [0, 193px].
    * Both layers attach flush to physical top edge (y = 0).
    */
   const checkInsideCompact = (clientX, clientY) => {
     const cx = window.innerWidth / 2
     const cy = clientY
     const dx = Math.abs(clientX - cx)
-    return cy >= 0 && cy <= 44 && dx <= 122
+    // 242px -> half-width 121px + 13.2px ears = 134.2px (~135px)
+    // 266.2px (+10%) -> half-width 133.1px + 13.2px ears = 146.3px (~147px)
+    const compactHalfWidth = (showCompactNowPlaying ? 266.2 : 242) / 2 + 13.5
+    return cy >= 0 && cy <= 48 && dx <= compactHalfWidth
   }
 
   const checkInsideExpanded = (clientX, clientY) => {
     const cx = window.innerWidth / 2
     const cy = clientY
     const dx = Math.abs(clientX - cx)
-    return cy >= 0 && cy <= 175 && dx <= 224
+    return cy >= 0 && cy <= 193 && dx <= 247
   }
 
   const checkHitTest = (clientX, clientY) => {
@@ -297,7 +372,7 @@ export default function App() {
 
   // Pointer move handler: evaluates continuous hit-test and updates native OS click-through
   const handlePointerMove = (e) => {
-    if (isInitialMountRef.current) return
+    if (isInitialMountRef.current || isGreetingActiveRef.current) return
 
     lastPointerPosRef.current = { x: e.clientX, y: e.clientY }
     const { insideCompact, insideAny } = checkHitTest(e.clientX, e.clientY)
@@ -445,6 +520,7 @@ export default function App() {
   // Toggle navigation panel on direct click of the compact island
   const handleClickCompact = (e) => {
     e.stopPropagation()
+    if (isGreetingActiveRef.current) return
     if (isNavigationOpenRef.current) {
       closeNavigation()
     } else {
@@ -513,6 +589,12 @@ export default function App() {
   const handleResetEyeColor = () => {
     setEyeColor(DEFAULT_EYE_COLOR)
     setHexInput(DEFAULT_EYE_COLOR)
+    try {
+      localStorage.setItem('milu_companion_eye_color', DEFAULT_EYE_COLOR)
+      window.api?.settings?.set?.({ key: 'eyeColor', value: DEFAULT_EYE_COLOR })
+    } catch (err) {
+      console.error('Failed to reset eye color in storage:', err)
+    }
   }
 
   // Window control actions
@@ -560,7 +642,7 @@ export default function App() {
 
     switch (activeModule) {
       case 'music':
-        return <MusicModule />
+        return <MusicModule eyeColor={eyeColor} />
       case 'pomodoro':
         return <PomodoroModule />
       case 'todo':
@@ -570,7 +652,7 @@ export default function App() {
       case 'shelf':
         return <ShelfModule />
       default:
-        return <MusicModule />
+        return <MusicModule eyeColor={eyeColor} />
     }
   }
 
@@ -585,20 +667,30 @@ export default function App() {
           - 100% solid black silhouette, permanently visible throughout.
           - Living companion eyes fade smoothly when Layer 2 expands.
           ========================================================================= */}
-      <div
+      <motion.div
         onClick={handleClickCompact}
         onMouseEnter={() => setIsCompactHovered(true)}
         onMouseLeave={() => setIsCompactHovered(false)}
-        className={`absolute top-0 left-0 right-0 mx-auto w-[220px] h-[40px] flex items-center justify-center cursor-pointer select-none transition-all ${
+        initial={false}
+        animate={{
+          width: showCompactNowPlaying ? 266.2 : 242
+        }}
+        transition={{
+          duration: 0.28,
+          ease: [0.16, 1, 0.3, 1]
+        }}
+        style={{ height: 44 }}
+        className={`absolute top-0 left-0 right-0 mx-auto flex items-center justify-center cursor-pointer select-none ${
           isNavigationOpen ? 'z-10 pointer-events-none' : 'z-30 pointer-events-auto'
         }`}
       >
         <NotchSilhouette
-          width={220}
-          height={40}
-          earRadius={12}
-          bottomRadius={20}
+          width={showCompactNowPlaying ? 266.2 : 242}
+          height={44}
+          earRadius={13.2}
+          bottomRadius={22}
           topBleed={2}
+          animateWidth={true}
         />
 
         {/* Optional Ambient Aurora Lighting along bottom interior edge (Cyan -> Blue -> Violet) */}
@@ -607,7 +699,7 @@ export default function App() {
           enabled={auroraEnabled}
         />
 
-        {/* Living Companion Eyes */}
+        {/* Compact Island Content: Living Companion or Compact Now Playing */}
         <motion.div
           initial={false}
           animate={{
@@ -618,18 +710,49 @@ export default function App() {
             duration: 0.18,
             ease: [0.16, 1, 0.3, 1]
           }}
-          className={`w-full h-full flex items-center justify-center relative z-10 ${
+          className={`w-full h-full relative z-10 ${
             isNavigationOpen ? 'pointer-events-none' : 'pointer-events-auto'
           }`}
         >
-          <CompanionEyes
-            isAwake={true}
-            color={eyeColor}
-            isHovered={isCompactHovered && !isNavigationOpen}
-            isPaused={isNavigationOpen}
-          />
+          <AnimatePresence mode="wait" initial={false}>
+            {showCompactNowPlaying ? (
+              <motion.div
+                key="compact-now-playing"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="w-full h-full flex items-center justify-center"
+              >
+                <CompactNowPlaying
+                  eyeColor={eyeColor}
+                  isHovered={isCompactHovered && !isNavigationOpen}
+                  artwork={artwork}
+                  title={title}
+                  artist={artist}
+                />
+              </motion.div>
+            ) : (
+              <motion.div
+                key="compact-idle-companion"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="w-full h-full flex items-center justify-center"
+              >
+                <CompanionEyes
+                  isAwake={true}
+                  color={eyeColor}
+                  isHovered={isCompactHovered && !isNavigationOpen}
+                  isPaused={isNavigationOpen && !isGreetingActive}
+                  isWaving={isWaving}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
         </motion.div>
-      </div>
+      </motion.div>
 
       {/* =========================================================================
           LAYER 2 — EXPANDED NAVIGATION PANEL (Reference-Inspired Dynamic Island)
@@ -649,53 +772,62 @@ export default function App() {
         style={{
           pointerEvents: isNavigationOpen ? 'auto' : 'none'
         }}
-        className={`absolute top-0 left-0 right-0 mx-auto w-[420px] h-[165px] cursor-default select-none ${
+        className={`absolute top-0 left-0 right-0 mx-auto w-[462px] h-[182px] cursor-default select-none ${
           isNavigationOpen ? 'z-30' : 'z-20'
         }`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Continuous Screen-Attached Notch Silhouette for Expanded 420px Panel */}
+        {/* Continuous Screen-Attached Notch Silhouette for Expanded 462px Panel */}
         <NotchSilhouette
-          width={420}
-          height={165}
-          earRadius={14}
-          bottomRadius={26}
+          width={462}
+          height={182}
+          earRadius={15.4}
+          bottomRadius={28.6}
           topBleed={2}
         />
 
         {/* Main Panel Content Surface */}
-        <div className="w-full h-full flex flex-col justify-between pt-3.5 pb-0 overflow-hidden rounded-b-[26px] text-white relative">
+        <div className="w-full h-full overflow-hidden rounded-b-[29px] text-white relative">
           {/* Appearance Glow Layer (Rides bottom edge of navigation panel) */}
           <NotchAppearanceGlow mode={appearanceMode} />
 
-          {/* Module Content Area: flex-1 min-h-0 strictly bounds module content above the navigation dock */}
-          <div className="flex-1 min-h-0 w-full px-3 relative z-10 flex flex-col overflow-hidden">
-            <AnimatePresence mode="wait" custom={direction}>
-              <motion.div
-                key={isSettingsOpen ? 'settings' : activeModule}
-                custom={direction}
-                variants={MODULE_VARIANTS}
-                initial="enter"
-                animate="center"
-                exit="exit"
-                className="w-full h-full flex flex-col min-h-0 justify-center"
-              >
-                {renderModuleContent()}
-              </motion.div>
-            </AnimatePresence>
-          </div>
-
-          {/* Bottom Module Navigation Strip: shrink-0 anchored at bottom */}
-          <div className="shrink-0 w-full z-20">
-            <IslandNavBar
-              activeModule={activeModule}
-              onSelectModule={handleSelectModule}
-              onPrevModule={handlePrevModule}
-              onNextModule={handleNextModule}
-              isSettingsOpen={isSettingsOpen}
-              onToggleSettings={handleToggleSettings}
+          {isGreetingActive ? (
+            <GreetingView
+              text={greetingText}
+              isExiting={greetingPhase === 'FADING' || greetingPhase === 'COLLAPSING'}
             />
-          </div>
+          ) : (
+            <div className="w-full h-full flex flex-col justify-between pt-4 pb-0">
+              {/* Module Content Area: flex-1 min-h-0 strictly bounds module content above the navigation dock */}
+              <div className="flex-1 min-h-0 w-full px-3 relative z-10 flex flex-col overflow-hidden">
+                <AnimatePresence mode="wait" custom={direction}>
+                  <motion.div
+                    key={isSettingsOpen ? 'settings' : activeModule}
+                    custom={direction}
+                    variants={MODULE_VARIANTS}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
+                    className="w-full h-full flex flex-col min-h-0 justify-center"
+                  >
+                    {renderModuleContent()}
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+
+              {/* Bottom Module Navigation Strip: shrink-0 anchored at bottom */}
+              <div className="shrink-0 w-full z-20">
+                <IslandNavBar
+                  activeModule={activeModule}
+                  onSelectModule={handleSelectModule}
+                  onPrevModule={handlePrevModule}
+                  onNextModule={handleNextModule}
+                  isSettingsOpen={isSettingsOpen}
+                  onToggleSettings={handleToggleSettings}
+                />
+              </div>
+            </div>
+          )}
         </div>
       </motion.div>
     </div>

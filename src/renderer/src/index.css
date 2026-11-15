@@ -2,6 +2,14 @@
 @tailwind components;
 @tailwind utilities;
 
+@font-face {
+  font-family: 'Borel';
+  src: url('./assets/fonts/Borel-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 html,
 body,
 #root {
@@ -61,21 +69,23 @@ body,
     transform: translate3d(0, 0, 0);
   }
   27%, 34% {
-    transform: translate3d(2.1px, -0.35px, 0);
+    transform: translate3d(2px, 0, 0);
   }
   65%, 72% {
-    transform: translate3d(-2.1px, 0.3px, 0);
+    transform: translate3d(-2px, 0, 0);
   }
 }
 .milu-eye-blink {
   animation: milu-eye-blink 17s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   transform-origin: center center;
   will-change: transform;
+  backface-visibility: hidden;
 }
 
 .milu-eye-gaze {
   animation: milu-eye-gaze 23s cubic-bezier(0.22, 1, 0.36, 1) infinite;
   will-change: transform;
+  backface-visibility: hidden;
 }
 
 .milu-paused,
@@ -89,21 +99,21 @@ body,
 
 .milu-organic-mask-shaper {
   position: absolute;
-  inset: -4px -6px -6px -6px;
+  inset: -4px -7px -7px -7px;
   transform-origin: 50% 100%;
   -webkit-mask-image:
-    radial-gradient(ellipse 68px 29px at 22% 100%, black 36%, transparent 82%),
-    radial-gradient(ellipse 58px 21.5px at 37% 100%, black 25%, transparent 75%),
-    radial-gradient(ellipse 65px 17.5px at 50% 100%, black 20%, transparent 70%),
-    radial-gradient(ellipse 58px 23px at 64% 100%, black 25%, transparent 75%),
-    radial-gradient(ellipse 70px 28px at 82% 100%, black 36%, transparent 82%),
+    radial-gradient(ellipse 75px 32px at 22% 100%, black 36%, transparent 82%),
+    radial-gradient(ellipse 64px 23.5px at 37% 100%, black 25%, transparent 75%),
+    radial-gradient(ellipse 71.5px 19px at 50% 100%, black 20%, transparent 70%),
+    radial-gradient(ellipse 64px 25.5px at 64% 100%, black 25%, transparent 75%),
+    radial-gradient(ellipse 77px 31px at 82% 100%, black 36%, transparent 82%),
     linear-gradient(to bottom, transparent 0%, transparent 56%, black 84%);
   mask-image:
-    radial-gradient(ellipse 68px 29px at 22% 100%, black 36%, transparent 82%),
-    radial-gradient(ellipse 58px 21.5px at 37% 100%, black 25%, transparent 75%),
-    radial-gradient(ellipse 65px 17.5px at 50% 100%, black 20%, transparent 70%),
-    radial-gradient(ellipse 58px 23px at 64% 100%, black 25%, transparent 75%),
-    radial-gradient(ellipse 70px 28px at 82% 100%, black 36%, transparent 82%),
+    radial-gradient(ellipse 75px 32px at 22% 100%, black 36%, transparent 82%),
+    radial-gradient(ellipse 64px 23.5px at 37% 100%, black 25%, transparent 75%),
+    radial-gradient(ellipse 71.5px 19px at 50% 100%, black 20%, transparent 70%),
+    radial-gradient(ellipse 64px 25.5px at 64% 100%, black 25%, transparent 75%),
+    radial-gradient(ellipse 77px 31px at 82% 100%, black 36%, transparent 82%),
     linear-gradient(to bottom, transparent 0%, transparent 56%, black 84%);
   animation: milu-mask-undulate 11s ease-in-out infinite alternate;
   will-change: transform;
@@ -129,7 +139,7 @@ body,
   bottom: -5px;
   left: -15%;
   width: 130%;
-  height: 37px;
+  height: 41px;
   background: linear-gradient(
     90deg,
     rgba(6, 182, 212, 0.78) 0%,
@@ -148,11 +158,11 @@ body,
 .milu-liquid-light-left {
   position: absolute;
   bottom: -4px;
-  left: -10px;
-  width: 140px;
-  height: 42px;
+  left: -11px;
+  width: 154px;
+  height: 46px;
   background: radial-gradient(
-    ellipse 70px 25.5px at 45% 100%,
+    ellipse 77px 28px at 45% 100%,
     rgba(6, 182, 212, 0.92) 0%,
     rgba(14, 165, 233, 0.68) 30%,
     rgba(37, 99, 235, 0.35) 60%,
@@ -166,11 +176,11 @@ body,
 .milu-liquid-light-center {
   position: absolute;
   bottom: -4px;
-  left: 40px;
-  width: 140px;
-  height: 42px;
+  left: 44px;
+  width: 154px;
+  height: 46px;
   background: radial-gradient(
-    ellipse 75px 26.5px at 50% 100%,
+    ellipse 82.5px 29px at 50% 100%,
     rgba(96, 96, 255, 0.94) 0%,
     rgba(79, 70, 229, 0.70) 32%,
     rgba(139, 92, 246, 0.38) 64%,
@@ -184,11 +194,11 @@ body,
 .milu-liquid-light-right {
   position: absolute;
   bottom: -4px;
-  right: -10px;
-  width: 140px;
-  height: 42px;
+  right: -11px;
+  width: 154px;
+  height: 46px;
   background: radial-gradient(
-    ellipse 70px 25.5px at 55% 100%,
+    ellipse 77px 28px at 55% 100%,
     rgba(255, 84, 255, 0.94) 0%,
     rgba(217, 70, 239, 0.70) 32%,
     rgba(168, 85, 247, 0.35) 64%,

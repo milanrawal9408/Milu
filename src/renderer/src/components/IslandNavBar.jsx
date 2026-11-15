@@ -30,7 +30,7 @@ export default function IslandNavBar({
   return (
     <nav
       aria-label="Island Module Navigation"
-      className="w-full h-8 px-3 flex items-center justify-between border-t border-white/[0.08] bg-black/80 backdrop-blur-md rounded-b-[26px] relative z-20 select-none"
+      className="w-full h-8 px-3 flex items-center justify-between border-t border-white/[0.08] bg-black/80 backdrop-blur-md rounded-b-[29px] relative z-20 select-none"
     >
       {/* Navigation Controls: Chevron Prev + Module Icons + Chevron Next */}
       <div className="flex items-center gap-0.5">

@@ -1,5 +1,43 @@
+import fs from 'fs'
+import path from 'path'
 import { app, screen } from 'electron'
 import { expandIslandWindow, collapseIslandWindow } from '../window.js'
+import { isFullscreenActive } from '../fullscreenDetector.js'
+import { getLatestMediaState, mediaActions } from '../mediaBridge.js'
+
+let hasGreetingPlayedInSession = false
+
+function getSettingsPath() {
+  return path.join(app.getPath('userData'), 'settings.json')
+}
+
+function readSettings() {
+  try {
+    const filePath = getSettingsPath()
+    if (fs.existsSync(filePath)) {
+      const data = fs.readFileSync(filePath, 'utf8')
+      return JSON.parse(data) || {}
+    }
+  } catch (err) {
+    console.error('[Settings] Failed to read settings.json:', err)
+  }
+  return {}
+}
+
+function writeSettings(settings) {
+  try {
+    const filePath = getSettingsPath()
+    const dir = path.dirname(filePath)
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true })
+    }
+    fs.writeFileSync(filePath, JSON.stringify(settings, null, 2), 'utf8')
+    return true
+  } catch (err) {
+    console.error('[Settings] Failed to write settings.json:', err)
+    return false
+  }
+}
 
 export function registerIpcHandlers(ipcMain, getWindow) {
   // App lifecycle & information handlers
@@ -37,6 +75,52 @@ export function registerIpcHandlers(ipcMain, getWindow) {
   ipcMain.handle('app:is-pinned', () => {
     const win = getWindow()
     return win && !win.isDestroyed() ? win.isAlwaysOnTop() : false
+  })
+
+  // Startup greeting coordination handlers (in-memory once per process launch)
+  ipcMain.handle('greeting:claim-startup', () => {
+    if (hasGreetingPlayedInSession) {
+      return { shouldGreet: false, reason: 'already-played' }
+    }
+    if (isFullscreenActive()) {
+      return { shouldGreet: false, reason: 'fullscreen-suppressed' }
+    }
+    hasGreetingPlayedInSession = true
+    return { shouldGreet: true }
+  })
+
+  ipcMain.handle('greeting:reset-session', () => {
+    hasGreetingPlayedInSession = false
+    return { success: true }
+  })
+
+  ipcMain.handle('app:is-fullscreen-suppressed', () => {
+    return isFullscreenActive()
+  })
+
+  // Durable settings persistence handlers (persisted to userData/settings.json)
+  ipcMain.on('settings:get-sync', (event, key) => {
+    const settings = readSettings()
+    event.returnValue = key ? settings[key] : settings
+  })
+
+  ipcMain.handle('settings:get', (event, key) => {
+    const settings = readSettings()
+    return key ? settings[key] : settings
+  })
+
+  ipcMain.handle('settings:set', (event, { key, value }) => {
+    const settings = readSettings()
+    settings[key] = value
+    writeSettings(settings)
+    return { success: true }
+  })
+
+  ipcMain.on('settings:set-sync', (event, { key, value }) => {
+    const settings = readSettings()
+    settings[key] = value
+    writeSettings(settings)
+    event.returnValue = true
   })
 
   // Island dynamic window sizing handlers
@@ -98,8 +182,8 @@ export function registerIpcHandlers(ipcMain, getWindow) {
         const localY = cursor.y - bounds.y
         const diffX = Math.abs(localX - bounds.width / 2)
 
-        // Expanded panel interactive area: 420px wide (|dx| <= 224 with ears), 165px high (localY <= 175)
-        const insideExpanded = localY >= 0 && localY <= 175 && diffX <= 224
+        // Expanded panel interactive area: 462px wide (|dx| <= 247 with ears), 182px high (localY <= 193)
+        const insideExpanded = localY >= 0 && localY <= 193 && diffX <= 247
 
         if (insideExpanded) {
           outsideCount = 0
@@ -158,12 +242,54 @@ export function registerIpcHandlers(ipcMain, getWindow) {
     const notchCenterX = bounds.width / 2
     const diffX = Math.abs(localX - notchCenterX)
 
+    const mediaState = getLatestMediaState()
+    const isNowPlayingActive =
+      mediaState &&
+      mediaState.hasMedia &&
+      mediaState.status === 'playing' &&
+      !mediaState.isMuted
+    const compactHalfWidth = isNowPlayingActive ? 146 : 122
+
     return {
-      isInsideCompact: localY >= 0 && localY <= 44 && diffX <= 122,
+      isInsideCompact: localY >= 0 && localY <= 44 && diffX <= compactHalfWidth,
       isInsideExpanded: localY >= 0 && localY <= 175 && diffX <= 224,
       isInsideWindow: localX >= 0 && localX < bounds.width && localY >= 0 && localY < bounds.height,
       localX,
       localY
     }
+  })
+
+  // =========================================================================
+  // Windows GSMTC Media Session Handlers
+  // =========================================================================
+  ipcMain.handle('media:get-state', () => {
+    return getLatestMediaState()
+  })
+
+  ipcMain.handle('media:play', async () => {
+    return await mediaActions.play()
+  })
+
+  ipcMain.handle('media:pause', async () => {
+    return await mediaActions.pause()
+  })
+
+  ipcMain.handle('media:toggle', async () => {
+    return await mediaActions.toggle()
+  })
+
+  ipcMain.handle('media:next', async () => {
+    return await mediaActions.next()
+  })
+
+  ipcMain.handle('media:prev', async () => {
+    return await mediaActions.prev()
+  })
+
+  ipcMain.handle('media:seek', async (_event, seconds) => {
+    if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) {
+      return { success: false, error: 'Invalid seek position: must be a finite non-negative number' }
+    }
+    return await mediaActions.seek(seconds)
   })
 }

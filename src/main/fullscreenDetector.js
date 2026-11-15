@@ -6,6 +6,16 @@ import { fileURLToPath } from 'url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
+let isHiddenByFullscreen = false
+
+/**
+ * Returns whether Milu is currently suppressed/hidden by an external full-screen application.
+ * @returns {boolean}
+ */
+export function isFullscreenActive() {
+  return isHiddenByFullscreen
+}
+
 /**
  * Initializes native Windows event-hook based full-screen application detection.
  * Automatically hides Milu when another application enters full screen,
@@ -45,7 +55,7 @@ export function initFullscreenDetection(win) {
     windowsHide: true
   })
 
-  let isHiddenByFullscreen = false
+  isHiddenByFullscreen = false
 
   detector.stdout.on('data', (chunk) => {
     const text = chunk.toString()
@@ -65,6 +75,9 @@ export function initFullscreenDetection(win) {
           isHiddenByFullscreen = false
           console.log('[FullscreenDetector] Full-screen app exited or switched. Restoring Milu.')
           win.showInactive()
+          if (!win.isDestroyed() && win.webContents) {
+            win.webContents.send('greeting:trigger-delayed')
+          }
         }
       }
     }

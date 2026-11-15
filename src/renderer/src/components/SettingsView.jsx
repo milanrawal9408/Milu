@@ -136,7 +136,7 @@ export default function SettingsView({
             {/* Live Companion Status & Presets Row */}
             <div className="flex items-center justify-between gap-2 bg-white/[0.03] p-1.5 rounded-lg border border-white/5">
               <div className="flex items-center gap-2">
-                <div className="w-6 h-6 rounded-md bg-black border border-white/20 flex items-center justify-center shrink-0 overflow-hidden">
+                <div className="w-12 h-6 rounded-md bg-black border border-white/20 flex items-center justify-center shrink-0 overflow-hidden px-1">
                   <CompanionEyes isAwake={true} color={eyeColor} />
                 </div>
                 <div className="flex flex-col">
@@ -328,7 +328,7 @@ export default function SettingsView({
 
             <div className="p-1.5 rounded-lg bg-white/[0.03] border border-white/5 flex flex-col justify-between">
               <span className="text-[8px] text-slate-400">Compact Dimensions</span>
-              <span className="font-mono text-slate-300">220 × 40 DIP</span>
+              <span className="font-mono text-slate-300">242 × 44 DIP</span>
             </div>
 
             <div className="p-1.5 rounded-lg bg-white/[0.03] border border-white/5 flex flex-col justify-between">

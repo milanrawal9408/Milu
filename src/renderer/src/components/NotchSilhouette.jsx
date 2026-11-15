@@ -1,4 +1,5 @@
 import React, { useId } from 'react'
+import { motion } from 'framer-motion'
 
 /**
  * Continuous Screen-Attached Notch Silhouette
@@ -16,7 +17,8 @@ export default function NotchSilhouette({
   earRadius = 12,
   bottomRadius = 20,
   topBleed = 2,
-  className = ''
+  className = '',
+  animateWidth = false
 }) {
   const uid = useId().replace(/:/g, '')
   const clipId = `milu-notch-clip-${uid}`
@@ -54,10 +56,23 @@ export default function NotchSilhouette({
     Z
   `.replace(/\s+/g, ' ').trim()
 
+  const PathComponent = animateWidth ? motion.path : 'path'
+  const SvgComponent = animateWidth ? motion.svg : 'svg'
+
+  const pathTransition = animateWidth
+    ? {
+        duration: 0.28,
+        ease: [0.16, 1, 0.3, 1]
+      }
+    : undefined
+
   return (
-    <svg
+    <SvgComponent
       aria-hidden="true"
       className={`absolute top-0 pointer-events-none select-none block ${className}`}
+      initial={false}
+      animate={animateWidth ? { width: `${totalW}px` } : undefined}
+      transition={pathTransition}
       style={{
         left: -s,
         width: `${totalW}px`,
@@ -68,7 +83,12 @@ export default function NotchSilhouette({
     >
       <defs>
         <clipPath id={clipId}>
-          <path d={path} />
+          <PathComponent
+            d={path}
+            initial={false}
+            animate={animateWidth ? { d: path } : undefined}
+            transition={pathTransition}
+          />
         </clipPath>
 
         {/* Fade out any specular effect at the top screen-attachment edge (y <= 2px) */}
@@ -80,7 +100,7 @@ export default function NotchSilhouette({
         </linearGradient>
 
         <mask id={topMaskId}>
-          <rect x="0" y={-topBleed} width={totalW} height={H + topBleed} fill={`url(#${topMaskGradId})`} />
+          <rect x="0" y={-topBleed} width="100%" height={H + topBleed} fill={`url(#${topMaskGradId})`} />
         </mask>
 
         {/* Ultra-restrained glossy obsidian dome highlight */}
@@ -108,8 +128,11 @@ export default function NotchSilhouette({
       </defs>
 
       {/* Pure Black Base Silhouette */}
-      <path
+      <PathComponent
         d={path}
+        initial={false}
+        animate={animateWidth ? { d: path } : undefined}
+        transition={pathTransition}
         fill="#000000"
         stroke="none"
         shapeRendering="geometricPrecision"
@@ -118,29 +141,38 @@ export default function NotchSilhouette({
       {/* Dark-Glass Glossy Surface Overlays (Strictly Clipped Inside Silhouette) */}
       <g clipPath={`url(#${clipId})`} mask={`url(#${topMaskId})`}>
         {/* Subtle upper gloss sheen */}
-        <path
+        <PathComponent
           d={path}
+          initial={false}
+          animate={animateWidth ? { d: path } : undefined}
+          transition={pathTransition}
           fill={`url(#${domeGradId})`}
           shapeRendering="geometricPrecision"
         />
 
         {/* Subtle lower depth reflection */}
-        <path
+        <PathComponent
           d={path}
+          initial={false}
+          animate={animateWidth ? { d: path } : undefined}
+          transition={pathTransition}
           fill={`url(#${bottomSheenId})`}
           shapeRendering="geometricPrecision"
         />
 
         {/* 0.7px inner glass bevel following exact notch ears and rounded bottom */}
-        <path
+        <PathComponent
           d={path}
+          initial={false}
+          animate={animateWidth ? { d: path } : undefined}
+          transition={pathTransition}
           fill="none"
           stroke={`url(#${rimGradId})`}
           strokeWidth="1.4"
           shapeRendering="geometricPrecision"
         />
       </g>
-    </svg>
+    </SvgComponent>
   )
 }
 

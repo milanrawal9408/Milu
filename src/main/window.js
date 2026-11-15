@@ -7,8 +7,8 @@ import { initFullscreenDetection } from './fullscreenDetector.js'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 export const ISLAND_CONFIG = {
-  width: 500,
-  height: 280
+  width: 550,
+  height: 308
 }
 
 /**

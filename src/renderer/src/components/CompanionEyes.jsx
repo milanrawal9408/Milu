@@ -27,7 +27,9 @@ export function hexToRgb(hex) {
 }
 
 /**
- * Generates an organic, complementary lighting palette from any selected base HEX color.
+ * Generates an organic, uniform luminous lighting palette from any selected base HEX color.
+ * The eye interior is a pure, solid bright color with a matching soft outer glow.
+ * Absolutely zero internal gradients, white highlights, pupils, irises, or patterns.
  */
 export function generateEyePalette(hex) {
   const defaultRgb = { r: 56, g: 189, b: 248 } // #38bdf8 default cyan
@@ -35,56 +37,101 @@ export function generateEyePalette(hex) {
 
   const { r, g, b } = rgb
 
-  // Light soft tint (mix ~65% white) for sleep slits and specular highlights
-  const rLight = Math.round(r + (255 - r) * 0.65)
-  const gLight = Math.round(g + (255 - g) * 0.65)
-  const bLight = Math.round(b + (255 - b) * 0.65)
-  const colorLight = `rgb(${rLight}, ${gLight}, ${bLight})`
-
-  // Soft intermediate tint (mix ~35% white)
-  const rSoft = Math.round(r + (255 - r) * 0.35)
-  const gSoft = Math.round(g + (255 - g) * 0.35)
-  const bSoft = Math.round(b + (255 - b) * 0.35)
-  const colorSoft = `rgb(${rSoft}, ${gSoft}, ${bSoft})`
-
-  // Base rgb string (transitionable natively via CSS background-color)
+  // Base rgb string for uniform solid fill
   const baseColor = `rgb(${r}, ${g}, ${b})`
 
-  // Complementary deeper gradient tone for rich dimensional depth
-  const rDeep = Math.round(r * 0.72)
-  const gDeep = Math.round(g * 0.68)
-  const bDeep = Math.round(Math.min(255, b * 1.05 + 15))
-  const colorDeep = `rgb(${rDeep}, ${gDeep}, ${bDeep})`
-
-  // Darkened shadow channel for bottom internal shading
-  const rShade = Math.round(r * 0.22)
-  const gShade = Math.round(g * 0.22)
-  const bShade = Math.round(b * 0.35)
-
-  const awakeInsetDepth = `inset 0 1.4px 1.6px rgba(255, 255, 255, 0.52), inset 0 -2.5px 3.5px rgba(${rShade}, ${gShade}, ${bShade}, 0.58)`
+  // Soft luminous outer glow matching the exact selected color without bridging the gap
+  const awakeGlow = `0 0 2px rgba(${r}, ${g}, ${b}, 0.80), 0 0 4px rgba(${r}, ${g}, ${b}, 0.18)`
+  const awakeHoveredGlow = `0 0 3px rgba(${r}, ${g}, ${b}, 0.88), 0 0 6px rgba(${r}, ${g}, ${b}, 0.25)`
+  const sleepingGlow = `0 0 2px rgba(${r}, ${g}, ${b}, 0.68), 0 0 4px rgba(${r}, ${g}, ${b}, 0.20)`
+  const handFilterGlow = `drop-shadow(0 0 2px rgba(${r}, ${g}, ${b}, 0.82)) drop-shadow(0 0 4px rgba(${r}, ${g}, ${b}, 0.22))`
+  const sleepZColor = `rgba(${r}, ${g}, ${b}, 0.9)`
+  const sleepZGlow = `0 0 4px rgba(${r}, ${g}, ${b}, 0.75)`
 
   return {
     baseColor,
-    colorLight,
-    colorSoft,
-    colorDeep,
-    awakeGradient: `linear-gradient(180deg, ${colorSoft} 0%, ${baseColor} 55%, ${colorDeep} 100%)`,
-    awakeBoxShadow: `${awakeInsetDepth}, 0 0 6px rgba(${r}, ${g}, ${b}, 0.68), 0 0 12px rgba(${rDeep}, ${gDeep}, ${bDeep}, 0.28)`,
-    awakeHoveredBoxShadow: `${awakeInsetDepth}, 0 0 9px rgba(${r}, ${g}, ${b}, 0.85), 0 0 16px rgba(${rDeep}, ${gDeep}, ${bDeep}, 0.40)`,
-    awakeGlow: `0 0 6px rgba(${r}, ${g}, ${b}, 0.68), 0 0 12px rgba(${rDeep}, ${gDeep}, ${bDeep}, 0.28)`,
-    sleepingGradient: `linear-gradient(180deg, #ffffff 0%, ${colorLight} 60%, ${colorSoft} 100%)`,
-    sleepingGlow: `0 0 5px rgba(${rLight}, ${gLight}, ${bLight}, 0.7), 0 0 10px rgba(${r}, ${g}, ${b}, 0.35)`,
-    specularSecondary: colorLight,
-    sleepZColor: `rgba(${rLight}, ${gLight}, ${bLight}, 0.9)`,
-    sleepZGlow: `0 0 4px rgba(${r}, ${g}, ${b}, 0.75)`
+    awakeGlow,
+    awakeHoveredGlow,
+    sleepingGlow,
+    handFilterGlow,
+    sleepZColor,
+    sleepZGlow
   }
+}
+
+/**
+ * HappyEyeArc
+ * Smooth, gentle upward-curving smiling eye arc.
+ * Eye height increased by exactly 10% during waving (8px -> 8.8px) with width 13px preserved.
+ */
+function HappyEyeArc({ color, glow }) {
+  return (
+    <svg
+      width="13"
+      height="8.8"
+      viewBox="0 0 13 8"
+      preserveAspectRatio="none"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      style={{ filter: glow }}
+      className="overflow-visible select-none pointer-events-none"
+    >
+      <path
+        d="M 1.5 6.5 C 3.2 1.5, 9.8 1.5, 11.5 6.5"
+        stroke={color}
+        strokeWidth="2.6"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
+/**
+ * OpenPalmHand
+ * A clean, recognizable open palm with 5 clearly distinguishable fingers,
+ * a rounded palm base, and no forearm or long wrist.
+ * Height reduced by exactly 20% (17px -> 13.6px) with natural uniform proportions (width 15px -> 12px).
+ * Uses the companion's selected eye color and luminous glow.
+ */
+function OpenPalmHand({ color, glow }) {
+  return (
+    <svg
+      width="12"
+      height="13.6"
+      viewBox="0 0 15 17"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      style={{ filter: glow }}
+      className="overflow-visible select-none pointer-events-none"
+    >
+      {/* Rounded Palm Base */}
+      <path
+        d="M 4.0 8.5 C 3.0 10.5, 4.0 16.5, 7.5 16.5 C 11.0 16.5, 12.8 11.5, 12.8 9.0 Z"
+        fill={color}
+      />
+      {/* Thumb: spread naturally on the left */}
+      <path
+        d="M 4.6 10.5 C 3.4 11.0, 0.6 9.8, 0.6 8.0 C 0.6 6.8, 1.8 6.6, 2.8 7.4 C 4.0 8.4, 4.8 9.6, 5.1 10.5 Z"
+        fill={color}
+      />
+      {/* Index Finger */}
+      <rect x="3.8" y="3.2" width="2.0" height="7.0" rx="1.0" fill={color} />
+      {/* Middle Finger (tallest) */}
+      <rect x="6.3" y="1.0" width="2.0" height="9.0" rx="1.0" fill={color} />
+      {/* Ring Finger */}
+      <rect x="8.8" y="2.4" width="2.0" height="7.6" rx="1.0" fill={color} />
+      {/* Pinky Finger */}
+      <rect x="11.3" y="4.5" width="1.8" height="5.5" rx="0.9" fill={color} />
+    </svg>
+  )
 }
 
 export default function CompanionEyes({
   isAwake = true,
   color = '#38bdf8',
   isHovered = false,
-  isPaused = false
+  isPaused = false,
+  isWaving = false
 }) {
   const [sleepZCycle, setSleepZCycle] = useState(0)
   const zIntervalRef = useRef(null)
@@ -107,46 +154,29 @@ export default function CompanionEyes({
     }
   }, [isAwake, isPaused])
 
-  // Preserved proportions: 11x14px rounded pills awake, 12x2.5px slits when asleep
+  // Refined proportions: 13x17.85px vertically elongated rounded eyes (13px unchanged, +5% height from 17px), 11px clear edge-to-edge gap between solid shapes (10-12px range)
   const eyeStyle = isAwake
     ? {
-        width: '11px',
-        height: '14px',
-        borderRadius: '9999px',
+        width: '13px',
+        height: '17.85px',
+        borderRadius: '50%',
         backgroundColor: palette.baseColor,
-        backgroundImage:
-          'linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.06) 48%, rgba(0, 0, 0, 0.34) 100%)',
-        boxShadow: isHovered ? palette.awakeHoveredBoxShadow : palette.awakeBoxShadow,
-        filter: isHovered ? 'brightness(1.08)' : 'brightness(1)'
+        boxShadow: isHovered ? palette.awakeHoveredGlow : palette.awakeGlow,
+        transform: 'translateZ(0)',
+        backfaceVisibility: 'hidden'
       }
     : {
-        width: '12px',
+        width: '14px',
         height: '2.5px',
-        borderRadius: '3px',
-        backgroundColor: palette.colorLight,
-        backgroundImage: palette.sleepingGradient,
-        boxShadow: palette.sleepingGlow
+        borderRadius: '9999px',
+        backgroundColor: palette.baseColor,
+        boxShadow: palette.sleepingGlow,
+        transform: 'translateZ(0)',
+        backfaceVisibility: 'hidden'
       }
 
   const eyeTransition =
-    'background-color 300ms ease, box-shadow 300ms ease, filter 200ms ease, width 220ms cubic-bezier(0.16, 1, 0.3, 1), height 220ms cubic-bezier(0.16, 1, 0.3, 1)'
-
-  const renderEyeHighlights = () => {
-    if (!isAwake) return null
-    return (
-      <>
-        {/* Subtle upper-dome glass lens sheen */}
-        <span className="absolute top-[1px] inset-x-[2px] h-[2.5px] rounded-full bg-gradient-to-b from-white/55 to-transparent pointer-events-none" />
-        {/* Primary crisp specular highlight */}
-        <span className="absolute top-[2px] right-[2px] w-[3px] h-[3.5px] rounded-full bg-white/95 pointer-events-none" />
-        {/* Soft secondary internal bounce light */}
-        <span
-          style={{ backgroundColor: palette.specularSecondary }}
-          className="absolute bottom-[2px] left-[2.2px] w-[1.6px] h-[1.6px] rounded-full opacity-80 pointer-events-none"
-        />
-      </>
-    )
-  }
+    'background-color 260ms ease, box-shadow 260ms ease, width 220ms cubic-bezier(0.16, 1, 0.3, 1), height 220ms cubic-bezier(0.16, 1, 0.3, 1)'
 
   return (
     <div className="relative w-full h-full flex items-center justify-center pointer-events-none select-none">
@@ -154,8 +184,8 @@ export default function CompanionEyes({
       <motion.div
         initial={false}
         animate={{
-          y: !isAwake ? [-0.9, 0.9, -0.9] : isHovered ? -0.5 : 0,
-          scale: !isAwake ? 1 : isHovered ? 1.13 : 1.08
+          y: !isAwake ? [-0.8, 0.8, -0.8] : isHovered ? -0.5 : 0,
+          scale: !isAwake ? 1 : isHovered ? 1.08 : 1
         }}
         transition={{
           y: !isAwake
@@ -165,34 +195,90 @@ export default function CompanionEyes({
         }}
         className={`relative ${isPaused ? 'milu-paused' : ''}`}
       >
-        {/* Gaze Drift Wrapper (CSS compositor animation; pauses calmly when hovered) */}
-        <div
-          className={`flex items-center gap-2.5 ${
-            isAwake && !isHovered ? 'milu-eye-gaze' : ''
+        {/* Normal Eye Pair & Gaze Drift Wrapper */}
+        <motion.div
+          animate={{
+            opacity: isWaving ? 0 : 1,
+            scale: isWaving ? 0.8 : 1
+          }}
+          transition={{ duration: 0.22, ease: 'easeInOut' }}
+          className={`flex items-center gap-[11px] ${
+            isAwake && !isHovered && !isWaving ? 'milu-eye-gaze' : ''
           }`}
+          style={{ gap: '11px' }}
         >
           {/* Left Eye */}
           <div
-            className={`relative overflow-hidden ${isAwake ? 'milu-eye-blink' : ''}`}
+            className={`relative ${isAwake && !isWaving ? 'milu-eye-blink' : ''}`}
             style={{
               ...eyeStyle,
               transition: eyeTransition
             }}
-          >
-            {renderEyeHighlights()}
-          </div>
+          />
 
           {/* Right Eye */}
           <div
-            className={`relative overflow-hidden ${isAwake ? 'milu-eye-blink' : ''}`}
+            className={`relative ${isAwake && !isWaving ? 'milu-eye-blink' : ''}`}
             style={{
               ...eyeStyle,
               transition: eyeTransition
             }}
-          >
-            {renderEyeHighlights()}
-          </div>
-        </div>
+          />
+        </motion.div>
+
+        {/* Happy Smiling Eye Expression (Active During Greeting Wave - NO mouth / smile) */}
+        <AnimatePresence>
+          {isWaving && (
+            <motion.div
+              key="companion-happy-face"
+              initial={{ opacity: 0, scale: 0.8, y: 1 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.8, transition: { duration: 0.2, ease: 'easeOut' } }}
+              transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+              className="absolute inset-0 flex items-center justify-center pointer-events-none select-none"
+            >
+              {/* Smiling Eye Arcs (Strictly 2 curved eyes only, no mouth) */}
+              <div className="flex items-center" style={{ gap: '11px' }}>
+                <HappyEyeArc color={palette.baseColor} glow={palette.handFilterGlow} />
+                <HappyEyeArc color={palette.baseColor} glow={palette.handFilterGlow} />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* 5-Finger Open Palm Waving Hand (Positioned Just Below Eyes) */}
+        <AnimatePresence>
+          {isWaving && (
+            <motion.div
+              key="companion-waving-hand"
+              initial={{ opacity: 0, scale: 0.35, rotate: -4 }}
+              animate={{
+                opacity: [0, 1, 1, 1, 1, 0],
+                scale: [0.35, 1, 1, 1, 1, 0.35],
+                rotate: [0, 18, -10, 16, -8, 12, 0]
+              }}
+              exit={{
+                opacity: 0,
+                scale: 0.25,
+                transition: { duration: 0.15, ease: 'easeOut' }
+              }}
+              transition={{
+                duration: 1.45,
+                times: [0, 0.14, 0.38, 0.58, 0.74, 0.88, 1],
+                ease: 'easeInOut'
+              }}
+              style={{
+                position: 'absolute',
+                left: 'calc(50% + 22px)',
+                top: '4px',
+                transformOrigin: '50% 90%' // Smooth pivot at the base of the rounded palm
+              }}
+              className="pointer-events-none select-none z-20"
+            >
+              <OpenPalmHand color={palette.baseColor} glow={palette.handFilterGlow} />
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Floating Sleep 'z' Particle with Complementary Lighting */}
         <AnimatePresence>

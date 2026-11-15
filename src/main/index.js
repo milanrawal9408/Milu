@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { createIslandWindow } from './window.js'
 import { registerIpcHandlers } from './ipc/index.js'
+import { initMediaBridge } from './mediaBridge.js'
 
 let mainWindow = null
 
@@ -19,6 +20,9 @@ if (!gotTheLock) {
   })
 
   app.whenReady().then(() => {
+    // Initialize Windows GSMTC media bridge
+    initMediaBridge(() => mainWindow)
+
     // Register secure IPC handlers
     registerIpcHandlers(ipcMain, () => mainWindow)
 
