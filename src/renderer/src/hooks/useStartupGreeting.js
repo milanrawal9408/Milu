@@ -4,30 +4,37 @@ import { getGreetingForTime } from '../utils/greeting.js'
 /**
  * useStartupGreeting
  *
- * Coordinates the Milu startup greeting sequence:
- * 1. Compact initial mount.
- * 2. Island smoothly expands.
- * 3. Greeting appears prominently with minimal Apple "Hello" style typography.
- * 4. Brief reading dwell, then fades out.
- * 5. Island smoothly collapses back to compact.
- * 6. Companion's eyes gently shrink vertically (friendly closed-eye smile/blink).
- * 7. Small animated hand appears beside companion and performs a friendly wave.
- * 8. Hand disappears and eyes smoothly reopen to normal idle appearance.
+ * Coordinates the Milu compact startup greeting sequence:
+ * 1. Milu launches in its normal compact idle state.
+ * 2. The island smoothly widens horizontally to accommodate the greeting.
+ * 3. The companion eyes and any hand are completely hidden.
+ * 4. Display the time-based greeting in Borel, with the approved greeting background gradient.
+ * 5. After approximately 2 seconds, smoothly fade out the greeting.
+ * 6. Restore the companion's eyes.
+ * 7. Perform the existing eye-closing and palm-only waving animation.
+ * 8. When the wave finishes, return to the normal compact idle state.
  *
- * Runs once per actual application launch via Electron IPC.
- * Fully compatible with React 18 StrictMode and handles delayed triggers when fullscreen exits.
+ * Important rules:
+ * - Never show the greeting and companion simultaneously.
+ * - Never show the hand during the greeting.
+ * - The hand appears only during the wave phase.
+ * - Do not expand the island vertically.
+ * - Restore the original compact width after the sequence.
+ * - If media is playing, show the Now Playing layout after the greeting and wave finish.
+ * - Do not repeat the greeting on React re-renders or module switches.
+ * - Preserve the existing time-based greeting logic and once-per-launch behaviour.
  */
-export function useStartupGreeting({ onExpand, onCollapse, onComplete }) {
+export function useStartupGreeting({ onComplete } = {}) {
   const [greetingPhase, setGreetingPhase] = useState('IDLE')
   const [greetingText, setGreetingText] = useState('')
   const [isGreetingActive, setIsGreetingActive] = useState(false)
+  const [showGreetingText, setShowGreetingText] = useState(false)
+  const [isGreetingExiting, setIsGreetingExiting] = useState(false)
+  const [isGreetingWider, setIsGreetingWider] = useState(false)
   const [isWaving, setIsWaving] = useState(false)
+  const [hasGreetingCompleted, setHasGreetingCompleted] = useState(false)
 
-  const onExpandRef = useRef(onExpand)
-  const onCollapseRef = useRef(onCollapse)
   const onCompleteRef = useRef(onComplete)
-  onExpandRef.current = onExpand
-  onCollapseRef.current = onCollapse
   onCompleteRef.current = onComplete
 
   const timersRef = useRef([])
@@ -46,53 +53,58 @@ export function useStartupGreeting({ onExpand, onCollapse, onComplete }) {
 
       const text = options.text || getGreetingForTime(options.dateOrTime)
       setGreetingText(text)
-      setGreetingPhase('EXPANDING')
-      greetingPhaseRef.current = 'EXPANDING'
+
+      // Step 2, 3, 4:
+      // - Island smoothly widens horizontally.
+      // - Companion eyes and any hand are completely hidden.
+      // - Display the time-based greeting in Borel with the approved greeting background gradient.
       setIsGreetingActive(true)
+      setIsGreetingWider(true)
+      setShowGreetingText(true)
+      setIsGreetingExiting(false)
+      setIsWaving(false)
+      setGreetingPhase('GREETING')
+      greetingPhaseRef.current = 'GREETING'
 
-      // Step 1: Smoothly expand the island (T = 0ms)
-      onExpandRef.current?.()
-
-      // Step 2: Show greeting with upward fade (after 250ms expansion, T = 250ms)
+      // Step 5: After approximately 2 seconds (2000ms), smoothly fade out the greeting
       const t1 = setTimeout(() => {
-        setGreetingPhase('SHOWING')
-        greetingPhaseRef.current = 'SHOWING'
-      }, 250)
-      timersRef.current.push(t1)
-
-      // Step 3: Fade out greeting (after 1450ms reading hold, T = 1700ms)
-      const t2 = setTimeout(() => {
         setGreetingPhase('FADING')
         greetingPhaseRef.current = 'FADING'
-      }, 1700)
+        setIsGreetingExiting(true)
+      }, 2000)
+      timersRef.current.push(t1)
+
+      // Step 6: Restore the companion's eyes once greeting has faded out (T = 2250ms)
+      const t2 = setTimeout(() => {
+        setShowGreetingText(false)
+        setIsGreetingExiting(false)
+        setGreetingPhase('RESTORE_EYES')
+        greetingPhaseRef.current = 'RESTORE_EYES'
+      }, 2250)
       timersRef.current.push(t2)
 
-      // Step 4: Smoothly collapse the island back to compact (T = 1950ms)
+      // Step 7: Perform the existing eye-closing and palm-only waving animation (T = 2500ms)
       const t3 = setTimeout(() => {
-        setGreetingPhase('COLLAPSING')
-        greetingPhaseRef.current = 'COLLAPSING'
-        onCollapseRef.current?.()
-      }, 1950)
-      timersRef.current.push(t3)
-
-      // Step 5: Island back in compact mode; companion eyes shrink & hand appears and waves (T = 2200ms)
-      const t4 = setTimeout(() => {
-        setIsGreetingActive(false)
         setGreetingPhase('WAVING')
         greetingPhaseRef.current = 'WAVING'
         setIsWaving(true)
-      }, 2200)
-      timersRef.current.push(t4)
+      }, 2500)
+      timersRef.current.push(t3)
 
-      // Step 6: Waving completed (1.45s wave); hand disappears, eyes reopen, resume normal idle (T = 3650ms)
-      const t5 = setTimeout(() => {
+      // Step 8: When the wave finishes (wave is 1450ms, T = 2500 + 1450 = 3950ms):
+      // - Return to normal compact idle state.
+      // - Restore original compact width.
+      const t4 = setTimeout(() => {
         setIsWaving(false)
+        setIsGreetingWider(false)
+        setIsGreetingActive(false)
         setGreetingPhase('DONE')
         greetingPhaseRef.current = 'DONE'
+        setHasGreetingCompleted(true)
         isRunningRef.current = false
         onCompleteRef.current?.()
-      }, 3650)
-      timersRef.current.push(t5)
+      }, 3950)
+      timersRef.current.push(t4)
     },
     [clearAllTimers]
   )
@@ -105,17 +117,24 @@ export function useStartupGreeting({ onExpand, onCollapse, onComplete }) {
       if (canceled || isRunningRef.current) return
       try {
         const claim = await window.api?.greeting?.claimStartupGreeting?.()
-        if (!canceled && claim?.shouldGreet) {
-          runSequence()
+        if (!canceled) {
+          if (claim?.shouldGreet) {
+            runSequence()
+          } else {
+            setHasGreetingCompleted(true)
+          }
         }
       } catch (err) {
         console.warn('[StartupGreeting] Error claiming startup greeting:', err)
+        setHasGreetingCompleted(true)
       }
     }, 350)
 
     // Listen for delayed greeting trigger (e.g. if Milu launched while a fullscreen app was active, then exited fullscreen)
     const cleanupDelayed = window.api?.greeting?.onTriggerDelayed?.(async () => {
-      if (canceled || isRunningRef.current) return
+      if (canceled || isRunningRef.current || hasGreetingCompleted) return
+      // Never interrupt if a Pomodoro session or timer is active
+      if (window.__MILU_POMODORO_STATUS === 'running') return
       try {
         const claim = await window.api?.greeting?.claimStartupGreeting?.()
         if (!canceled && claim?.shouldGreet) {
@@ -146,17 +165,34 @@ export function useStartupGreeting({ onExpand, onCollapse, onComplete }) {
     window.__MILU_GET_GREETING_STATE = () => ({
       phase: greetingPhaseRef.current,
       isGreetingActive,
+      showGreetingText,
+      isGreetingExiting,
       isWaving,
+      isGreetingWider,
+      hasGreetingCompleted,
       greetingText
     })
     window.__MILU_GET_GREETING_FOR_TIME = getGreetingForTime
-  }, [runSequence, isGreetingActive, isWaving, greetingText])
+  }, [
+    runSequence,
+    isGreetingActive,
+    showGreetingText,
+    isGreetingExiting,
+    isWaving,
+    isGreetingWider,
+    hasGreetingCompleted,
+    greetingText
+  ])
 
   return {
     greetingPhase,
     greetingText,
     isGreetingActive,
+    showGreetingText,
+    isGreetingExiting,
     isWaving,
+    isGreetingWider,
+    hasGreetingCompleted,
     runSequence
   }
 }

@@ -75,7 +75,8 @@ export function createIslandWindow() {
       preload: preloadPath,
       sandbox: true,
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      backgroundThrottling: false
     }
   })
 
@@ -90,6 +91,20 @@ export function createIslandWindow() {
 
   win.on('ready-to-show', () => {
     win.show()
+    win.setAlwaysOnTop(true, 'floating')
+  })
+
+  // Ensure window stays topmost whenever shown or restored
+  win.on('show', () => {
+    if (!win.isDestroyed()) {
+      win.setAlwaysOnTop(true, 'floating')
+    }
+  })
+
+  win.on('restore', () => {
+    if (!win.isDestroyed()) {
+      win.setAlwaysOnTop(true, 'floating')
+    }
   })
 
   // Multi-display & resolution change handler: reposition gracefully to active display top-center

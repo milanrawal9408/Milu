@@ -3,6 +3,7 @@ import path from 'path'
 import fs from 'fs'
 import { app } from 'electron'
 import { fileURLToPath } from 'url'
+import { isGreetingPlayed } from './ipc/index.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -57,6 +58,44 @@ export function initFullscreenDetection(win) {
 
   isHiddenByFullscreen = false
 
+  const logDiagnostics = (event, reason) => {
+    try {
+      const isVisible = win && !win.isDestroyed() ? win.isVisible() : false
+      const bounds = win && !win.isDestroyed() ? win.getBounds() : null
+      console.log(`[FullscreenDetector][Diagnostics] ${event} | Reason: ${reason} | Visible: ${isVisible} | HiddenState: ${isHiddenByFullscreen} | Bounds: ${JSON.stringify(bounds)} | HWND: ${hwndArg}`)
+    } catch (e) {
+      console.warn('[FullscreenDetector] Error logging diagnostics:', e)
+    }
+  }
+
+  const restoreMilu = (reason) => {
+    if (!win || win.isDestroyed()) return
+    isHiddenByFullscreen = false
+    logDiagnostics('RESTORE', reason)
+
+    // Restore without stealing focus
+    win.showInactive()
+    // Always re-assert floating topmost Z-order to prevent being covered by other windows
+    win.setAlwaysOnTop(true, 'floating')
+
+    // Force compositor invalidation for transparent window DWM surface
+    if (win.webContents) {
+      try {
+        win.webContents.invalidate?.()
+      } catch {}
+      if (!isGreetingPlayed()) {
+        win.webContents.send('greeting:trigger-delayed')
+      }
+    }
+  }
+
+  const hideMilu = (reason) => {
+    if (!win || win.isDestroyed()) return
+    isHiddenByFullscreen = true
+    logDiagnostics('HIDE', reason)
+    win.hide()
+  }
+
   detector.stdout.on('data', (chunk) => {
     const text = chunk.toString()
     const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
@@ -66,18 +105,11 @@ export function initFullscreenDetection(win) {
 
       if (line === '1') {
         if (!isHiddenByFullscreen) {
-          isHiddenByFullscreen = true
-          console.log('[FullscreenDetector] External full-screen app detected on monitor. Hiding Milu.')
-          win.hide()
+          hideMilu('External genuine fullscreen app detected on monitor')
         }
       } else if (line === '0') {
-        if (isHiddenByFullscreen) {
-          isHiddenByFullscreen = false
-          console.log('[FullscreenDetector] Full-screen app exited or switched. Restoring Milu.')
-          win.showInactive()
-          if (!win.isDestroyed() && win.webContents) {
-            win.webContents.send('greeting:trigger-delayed')
-          }
+        if (isHiddenByFullscreen || !win.isVisible()) {
+          restoreMilu('External fullscreen app exited or switched to non-fullscreen window')
         }
       }
     }
@@ -85,19 +117,41 @@ export function initFullscreenDetection(win) {
 
   detector.on('error', (err) => {
     console.warn('[FullscreenDetector] Error spawning detector process:', err)
+    if (isHiddenByFullscreen) {
+      restoreMilu('Detector process error fallback')
+    }
   })
 
   detector.on('exit', (code) => {
     console.log(`[FullscreenDetector] Detector process exited with code ${code}`)
+    if (isHiddenByFullscreen) {
+      restoreMilu(`Detector process exited with code ${code}`)
+    }
   })
 
+  // Stale-state watchdog timer: guarantees Milu never remains hidden if detector terminates or drops an event
+  const watchdogInterval = setInterval(() => {
+    if (!win || win.isDestroyed()) {
+      clearInterval(watchdogInterval)
+      return
+    }
+
+    if (detector.killed || detector.exitCode !== null) {
+      if (isHiddenByFullscreen || !win.isVisible()) {
+        restoreMilu('Watchdog: detector process terminated unexpectedly')
+      }
+    }
+  }, 2500)
+
   win.on('closed', () => {
+    clearInterval(watchdogInterval)
     try {
       detector.kill()
     } catch { }
   })
 
   app.on('before-quit', () => {
+    clearInterval(watchdogInterval)
     try {
       detector.kill()
     } catch { }

@@ -106,7 +106,7 @@ export default function ShelfModule() {
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={`w-full h-full flex flex-col min-h-0 justify-between px-1 select-none rounded-xl transition-all ${
+      className={`w-full h-full flex flex-col min-h-0 justify-between px-1 select-none rounded-xl transition-all pointer-events-auto ${
         isDragOver
           ? 'bg-cyan-500/10 border-2 border-dashed border-cyan-400'
           : 'bg-transparent'
@@ -127,7 +127,7 @@ export default function ShelfModule() {
             type="button"
             onClick={clearAll}
             title="Clear all shelved files"
-            className="text-[9px] text-slate-400 hover:text-rose-400 flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/10 transition-colors"
+            className="text-[9px] text-slate-400 hover:text-rose-400 flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/10 transition-colors pointer-events-auto cursor-pointer"
           >
             <Trash2 className="w-2.5 h-2.5" />
             Clear
@@ -154,7 +154,7 @@ export default function ShelfModule() {
             return (
               <div
                 key={file.id}
-                className="flex items-center justify-between px-2 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/5 group transition-colors"
+                className="flex items-center justify-between px-2 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/5 group transition-colors pointer-events-auto"
               >
                 <div className="flex items-center gap-2 truncate flex-1 mr-2">
                   <Icon className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
@@ -171,7 +171,7 @@ export default function ShelfModule() {
                     type="button"
                     onClick={(e) => copyFilePath(file, e)}
                     title="Copy filename or path"
-                    className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                    className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 transition-colors pointer-events-auto cursor-pointer"
                   >
                     {isCopied ? (
                       <Check className="w-3 h-3 text-emerald-400" />
@@ -184,7 +184,7 @@ export default function ShelfModule() {
                     type="button"
                     onClick={(e) => removeFile(file.id, e)}
                     title="Remove from shelf"
-                    className="p-1 rounded text-slate-400 hover:text-rose-400 hover:bg-white/10 transition-colors"
+                    className="p-1 rounded text-slate-400 hover:text-rose-400 hover:bg-white/10 transition-colors pointer-events-auto cursor-pointer"
                   >
                     <X className="w-3 h-3" />
                   </button>

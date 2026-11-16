@@ -1,11 +1,15 @@
 import fs from 'fs'
 import path from 'path'
-import { app, screen } from 'electron'
+import { app, screen, Notification } from 'electron'
 import { expandIslandWindow, collapseIslandWindow } from '../window.js'
 import { isFullscreenActive } from '../fullscreenDetector.js'
 import { getLatestMediaState, mediaActions } from '../mediaBridge.js'
 
 let hasGreetingPlayedInSession = false
+
+export function isGreetingPlayed() {
+  return hasGreetingPlayedInSession
+}
 
 function getSettingsPath() {
   return path.join(app.getPath('userData'), 'settings.json')
@@ -101,7 +105,7 @@ export function registerIpcHandlers(ipcMain, getWindow) {
   // Durable settings persistence handlers (persisted to userData/settings.json)
   ipcMain.on('settings:get-sync', (event, key) => {
     const settings = readSettings()
-    event.returnValue = key ? settings[key] : settings
+    event.returnValue = (key ? settings[key] : settings) ?? null
   })
 
   ipcMain.handle('settings:get', (event, key) => {
@@ -182,15 +186,15 @@ export function registerIpcHandlers(ipcMain, getWindow) {
         const localY = cursor.y - bounds.y
         const diffX = Math.abs(localX - bounds.width / 2)
 
-        // Expanded panel interactive area: 462px wide (|dx| <= 247 with ears), 182px high (localY <= 193)
-        const insideExpanded = localY >= 0 && localY <= 193 && diffX <= 247
+        // Expanded panel interactive area: generous bounds covering panel (462px) and bottom nav bar with tolerance for DPI scaling
+        const insideExpanded = localY >= -20 && localY <= 240 && diffX <= 275
 
         if (insideExpanded) {
           outsideCount = 0
         } else {
           outsideCount++
-          if (outsideCount >= 2) {
-            // Cursor physically verified outside expanded panel for >= 120ms: trigger collapse & restore click-through
+          if (outsideCount >= 6) {
+            // Cursor physically verified outside expanded panel for >= 360ms: trigger collapse & restore click-through
             isExpanded = false
             setNativeIgnore(win, true)
             stopReconcileTimer()
@@ -291,5 +295,23 @@ export function registerIpcHandlers(ipcMain, getWindow) {
       return { success: false, error: 'Invalid seek position: must be a finite non-negative number' }
     }
     return await mediaActions.seek(seconds)
+  })
+
+  // System desktop notification dispatch
+  ipcMain.handle('notification:show', (_event, { title, body, silent } = {}) => {
+    try {
+      if (Notification.isSupported()) {
+        const notif = new Notification({
+          title: title || 'Milu Pomodoro',
+          body: body || '',
+          silent: silent !== undefined ? !!silent : true
+        })
+        notif.show()
+        return { success: true }
+      }
+    } catch (err) {
+      console.error('[Notification] Failed to show notification:', err)
+    }
+    return { success: false }
   })
 }

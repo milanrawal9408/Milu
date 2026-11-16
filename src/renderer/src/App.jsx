@@ -12,8 +12,11 @@ import SettingsView from './components/SettingsView.jsx'
 import CompactAmbientGlow from './components/CompactAmbientGlow.jsx'
 import CompactNowPlaying from './components/CompactNowPlaying.jsx'
 import GreetingView from './components/GreetingView.jsx'
+import CompactPomodoroCountdown from './components/CompactPomodoroCountdown.jsx'
 import { useStartupGreeting } from './hooks/useStartupGreeting.js'
 import { useMediaSession } from './hooks/useMediaSession.js'
+import { usePomodoroFinalCountdown } from './hooks/usePomodoro.js'
+import { pomodoroService } from './services/pomodoroService.js'
 
 const DEFAULT_EYE_COLOR = '#38bdf8'
 
@@ -44,7 +47,7 @@ const PANEL_VARIANTS = {
 
 const MODULE_VARIANTS = {
   enter: (direction) => ({
-    x: direction > 0 ? 25 : -25,
+    x: direction > 0 ? 20 : -20,
     opacity: 0
   }),
   center: {
@@ -56,10 +59,12 @@ const MODULE_VARIANTS = {
     }
   },
   exit: (direction) => ({
-    x: direction < 0 ? 25 : -25,
+    x: direction < 0 ? 20 : -20,
     opacity: 0,
+    position: 'absolute',
+    pointerEvents: 'none',
     transition: {
-      duration: 0.14,
+      duration: 0.12,
       ease: [0.16, 1, 0.3, 1]
     }
   })
@@ -93,9 +98,22 @@ function NotchAppearanceGlow({ mode = 'subtle' }) {
 export default function App() {
   // Navigation & Module State
   const [isNavigationOpen, setIsNavigationOpen] = useState(false)
-  const [activeModule, setActiveModule] = useState('music')
+  const [activeModule, setActiveModule] = useState(() => {
+    try {
+      const saved = localStorage.getItem('milu_active_module')
+      if (saved && MODULES.some((m) => m.id === saved)) return saved
+    } catch { }
+    return 'music'
+  })
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [direction, setDirection] = useState(1) // 1 for next/right, -1 for prev/left
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('milu_active_module', activeModule)
+      window.api?.settings?.set?.({ key: 'activeModule', value: activeModule })
+    } catch { }
+  }, [activeModule])
 
   const [isPinned, setIsPinned] = useState(true)
   const [appearanceMode, setAppearanceMode] = useState('subtle')
@@ -161,9 +179,9 @@ export default function App() {
   const leaveTimeoutRef = useRef(null)
   const lastPointerPosRef = useRef({ x: 0, y: 0 })
 
-  // Timing constants (tuned for intentional dynamic island hover & immediate leave response)
+  // Timing constants (tuned for intentional dynamic island hover & comfortable leave response)
   const OPEN_DWELL_MS = 100 // 100ms intentional dwell required to expand from compact
-  const LEAVE_DELAY_MS = 100 // 100ms leave grace period before closing expanded panel
+  const LEAVE_DELAY_MS = 350 // Generous 350ms leave grace period before closing expanded panel
 
   // Authoritative hit-test state updater: synchronizes native OS click-through with active visual shapes
   const updateIgnoreMouseEvents = (ignore) => {
@@ -207,38 +225,28 @@ export default function App() {
     window.api?.island?.setExpanded?.(false)
   }
 
-  // Startup Greeting Sequence Orchestration
+  // Startup Greeting Sequence Orchestration (Compact Island Sequence)
   const {
     greetingPhase,
     greetingText,
     isGreetingActive,
-    isWaving
-  } = useStartupGreeting({
-    onExpand: () => {
-      interactionStateRef.current = 'EXPANDED'
-      isNavigationOpenRef.current = true
-      setIsNavigationOpen(true)
-      // Note: Keep native click-through transparent so greeting never blocks user interaction,
-      // and do NOT call island:setExpanded(true) which triggers the hover cursor-leave watchdog!
-    },
-    onCollapse: () => {
-      interactionStateRef.current = 'IDLE'
-      isNavigationOpenRef.current = false
-      setIsNavigationOpen(false)
-      updateIgnoreMouseEvents(true)
-    },
-    onComplete: () => {
-      interactionStateRef.current = 'IDLE'
-      isNavigationOpenRef.current = false
-      setIsNavigationOpen(false)
-      updateIgnoreMouseEvents(true)
-    }
-  })
+    showGreetingText,
+    isGreetingExiting,
+    isWaving,
+    isGreetingWider,
+    hasGreetingCompleted,
+    runSequence: triggerGreeting
+  } = useStartupGreeting()
 
   const isGreetingActiveRef = useRef(false)
   useEffect(() => {
     isGreetingActiveRef.current = isGreetingActive
   }, [isGreetingActive])
+
+  // Compact Island Dimensions
+  const COMPACT_WIDTH = 242
+  const NOW_PLAYING_WIDTH = 266.2 // Exactly +10% width expansion for Now Playing
+  const GREETING_WIDTH = 300 // Smooth horizontal widening to accommodate greeting text comfortably
 
   // Windows GSMTC Media Session Integration
   const {
@@ -250,13 +258,42 @@ export default function App() {
     artwork
   } = useMediaSession()
 
+  // Active Pomodoro Final Countdown State (isolated boolean selector:
+  // emits boolean so App.jsx NEVER re-renders every second while Pomodoro is running)
+  const isPomodoroFinalCountdown = usePomodoroFinalCountdown()
+
+  // Compact Pomodoro final 10-second countdown triggers ONLY when:
+  // - Island is not expanded (!isNavigationOpen)
+  // - Startup greeting has finished (!isGreetingActive && hasGreetingCompleted)
+  // - Final countdown is actively running (pomodoroStatus === 'running' && remaining <= 10)
+  // Deliberate priority rule: Takes high-urgency focus for 10s, then immediately restores Now Playing or idle
+  const showCompactPomodoro =
+    !isNavigationOpen &&
+    !isGreetingActive &&
+    hasGreetingCompleted &&
+    isPomodoroFinalCountdown
+
   // Now Playing in compact island shows ONLY when:
   // - A media session exists (hasMedia)
   // - Playback status is 'playing' (isPlaying)
   // - Audio is not muted (!isMuted)
   // - Island is not expanded (!isNavigationOpen)
-  // - Startup greeting is not actively animating (!isGreetingActive)
-  const showCompactNowPlaying = !isNavigationOpen && !isGreetingActive && hasMedia && isPlaying && !isMuted
+  // - Startup greeting sequence has finished (!isGreetingActive && hasGreetingCompleted)
+  const showCompactNowPlaying =
+    !isNavigationOpen &&
+    !isGreetingActive &&
+    hasGreetingCompleted &&
+    hasMedia &&
+    isPlaying &&
+    !isMuted
+
+  const compactIslandWidth = isGreetingWider
+    ? GREETING_WIDTH
+    : showCompactPomodoro
+      ? COMPACT_WIDTH
+      : showCompactNowPlaying
+        ? NOW_PLAYING_WIDTH
+        : COMPACT_WIDTH
 
   // Test & Inspection Hooks
   useEffect(() => {
@@ -274,7 +311,32 @@ export default function App() {
     window.__MILU_IS_PLAYING = isPlaying
     window.__MILU_IS_MUTED = isMuted
     window.__MILU_SHOW_COMPACT_NOW_PLAYING = showCompactNowPlaying
-  }, [isNavigationOpen, activeModule, isSettingsOpen, auroraEnabled, eyeColor, hasMedia, isPlaying, isMuted, showCompactNowPlaying])
+    window.__MILU_SHOW_COMPACT_POMODORO = showCompactPomodoro
+    window.__MILU_GET_POMODORO_SNAPSHOT = () => pomodoroService.getSnapshot()
+    window.__MILU_POMODORO_REMAINING = pomodoroService.getSnapshot().remainingSeconds
+    window.__MILU_POMODORO_STATUS = pomodoroService.getSnapshot().status
+    window.__MILU_COMPACT_WIDTH = compactIslandWidth
+    window.__MILU_IS_GREETING_WIDER = isGreetingWider
+    window.__MILU_SHOW_GREETING_TEXT = showGreetingText
+    window.__MILU_IS_GREETING_ACTIVE = isGreetingActive
+    window.__MILU_GREETING_PHASE = greetingPhase
+  }, [
+    isNavigationOpen,
+    activeModule,
+    isSettingsOpen,
+    auroraEnabled,
+    eyeColor,
+    hasMedia,
+    isPlaying,
+    isMuted,
+    showCompactNowPlaying,
+    showCompactPomodoro,
+    compactIslandWidth,
+    isGreetingWider,
+    showGreetingText,
+    isGreetingActive,
+    greetingPhase
+  ])
 
   // Listen for authoritative collapse requests from the native OS cursor reconciler
   useEffect(() => {
@@ -347,9 +409,7 @@ export default function App() {
     const cx = window.innerWidth / 2
     const cy = clientY
     const dx = Math.abs(clientX - cx)
-    // 242px -> half-width 121px + 13.2px ears = 134.2px (~135px)
-    // 266.2px (+10%) -> half-width 133.1px + 13.2px ears = 146.3px (~147px)
-    const compactHalfWidth = (showCompactNowPlaying ? 266.2 : 242) / 2 + 13.5
+    const compactHalfWidth = compactIslandWidth / 2 + 13.5
     return cy >= 0 && cy <= 48 && dx <= compactHalfWidth
   }
 
@@ -357,7 +417,7 @@ export default function App() {
     const cx = window.innerWidth / 2
     const cy = clientY
     const dx = Math.abs(clientX - cx)
-    return cy >= 0 && cy <= 193 && dx <= 247
+    return cy >= 0 && cy <= 225 && dx <= 265
   }
 
   const checkHitTest = (clientX, clientY) => {
@@ -657,7 +717,7 @@ export default function App() {
   }
 
   return (
-    <div className="relative w-full h-full flex flex-col items-center justify-start overflow-hidden bg-transparent select-none">
+    <div className="relative w-full h-full flex flex-col items-center justify-start overflow-hidden bg-transparent select-none pointer-events-none">
       {/* =========================================================================
           LAYER 1 — COMPACT ISLAND (Dynamic Island with living companion eyes)
           - Attached to screen top edge (y = 0).
@@ -673,19 +733,18 @@ export default function App() {
         onMouseLeave={() => setIsCompactHovered(false)}
         initial={false}
         animate={{
-          width: showCompactNowPlaying ? 266.2 : 242
+          width: compactIslandWidth
         }}
         transition={{
           duration: 0.28,
           ease: [0.16, 1, 0.3, 1]
         }}
         style={{ height: 44 }}
-        className={`absolute top-0 left-0 right-0 mx-auto flex items-center justify-center cursor-pointer select-none ${
-          isNavigationOpen ? 'z-10 pointer-events-none' : 'z-30 pointer-events-auto'
-        }`}
+        className={`absolute top-0 left-0 right-0 mx-auto flex items-center justify-center cursor-pointer select-none ${isNavigationOpen ? 'z-10 pointer-events-none' : 'z-30 pointer-events-auto'
+          }`}
       >
         <NotchSilhouette
-          width={showCompactNowPlaying ? 266.2 : 242}
+          width={compactIslandWidth}
           height={44}
           earRadius={13.2}
           bottomRadius={22}
@@ -693,13 +752,13 @@ export default function App() {
           animateWidth={true}
         />
 
-        {/* Optional Ambient Aurora Lighting along bottom interior edge (Cyan -> Blue -> Violet) */}
+        {/* Ambient Aurora Lighting along bottom interior edge (active when greeting view is not displaying its own gradient) */}
         <CompactAmbientGlow
           isNavigationOpen={isNavigationOpen}
-          enabled={auroraEnabled}
+          enabled={auroraEnabled && !showGreetingText}
         />
 
-        {/* Compact Island Content: Living Companion or Compact Now Playing */}
+        {/* Compact Island Content: Greeting, Compact Now Playing, or Living Companion */}
         <motion.div
           initial={false}
           animate={{
@@ -710,12 +769,39 @@ export default function App() {
             duration: 0.18,
             ease: [0.16, 1, 0.3, 1]
           }}
-          className={`w-full h-full relative z-10 ${
-            isNavigationOpen ? 'pointer-events-none' : 'pointer-events-auto'
-          }`}
+          className={`w-full h-full relative z-10 ${isNavigationOpen ? 'pointer-events-none' : 'pointer-events-auto'
+            }`}
         >
           <AnimatePresence mode="wait" initial={false}>
-            {showCompactNowPlaying ? (
+            {showGreetingText ? (
+              <motion.div
+                key="compact-greeting"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: isGreetingExiting ? 0 : 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: isGreetingExiting ? 0.22 : 0.28, ease: [0.16, 1, 0.3, 1] }}
+                className="w-full h-full flex items-center justify-center"
+              >
+                <GreetingView
+                  text={greetingText}
+                  isExiting={isGreetingExiting}
+                />
+              </motion.div>
+            ) : showCompactPomodoro ? (
+              <motion.div
+                key="compact-pomodoro"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="w-full h-full flex items-center justify-center"
+              >
+                <CompactPomodoroCountdown
+                  eyeColor={eyeColor}
+                  isHovered={isCompactHovered && !isNavigationOpen}
+                />
+              </motion.div>
+            ) : showCompactNowPlaying ? (
               <motion.div
                 key="compact-now-playing"
                 initial={{ opacity: 0 }}
@@ -770,11 +856,11 @@ export default function App() {
         initial="collapsed"
         animate={isNavigationOpen ? 'expanded' : 'collapsed'}
         style={{
-          pointerEvents: isNavigationOpen ? 'auto' : 'none'
+          pointerEvents: isNavigationOpen ? 'auto' : 'none',
+          visibility: isNavigationOpen ? 'visible' : undefined
         }}
-        className={`absolute top-0 left-0 right-0 mx-auto w-[462px] h-[182px] cursor-default select-none ${
-          isNavigationOpen ? 'z-30' : 'z-20'
-        }`}
+        className={`absolute top-0 left-0 right-0 mx-auto w-[462px] h-[182px] cursor-default select-none ${isNavigationOpen ? 'z-30 pointer-events-auto' : 'z-20 pointer-events-none'
+          }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Continuous Screen-Attached Notch Silhouette for Expanded 462px Panel */}
@@ -787,47 +873,40 @@ export default function App() {
         />
 
         {/* Main Panel Content Surface */}
-        <div className="w-full h-full overflow-hidden rounded-b-[29px] text-white relative">
+        <div className="w-full h-full overflow-hidden rounded-b-[29px] text-white relative pointer-events-auto">
           {/* Appearance Glow Layer (Rides bottom edge of navigation panel) */}
           <NotchAppearanceGlow mode={appearanceMode} />
 
-          {isGreetingActive ? (
-            <GreetingView
-              text={greetingText}
-              isExiting={greetingPhase === 'FADING' || greetingPhase === 'COLLAPSING'}
-            />
-          ) : (
-            <div className="w-full h-full flex flex-col justify-between pt-4 pb-0">
-              {/* Module Content Area: flex-1 min-h-0 strictly bounds module content above the navigation dock */}
-              <div className="flex-1 min-h-0 w-full px-3 relative z-10 flex flex-col overflow-hidden">
-                <AnimatePresence mode="wait" custom={direction}>
-                  <motion.div
-                    key={isSettingsOpen ? 'settings' : activeModule}
-                    custom={direction}
-                    variants={MODULE_VARIANTS}
-                    initial="enter"
-                    animate="center"
-                    exit="exit"
-                    className="w-full h-full flex flex-col min-h-0 justify-center"
-                  >
-                    {renderModuleContent()}
-                  </motion.div>
-                </AnimatePresence>
-              </div>
-
-              {/* Bottom Module Navigation Strip: shrink-0 anchored at bottom */}
-              <div className="shrink-0 w-full z-20">
-                <IslandNavBar
-                  activeModule={activeModule}
-                  onSelectModule={handleSelectModule}
-                  onPrevModule={handlePrevModule}
-                  onNextModule={handleNextModule}
-                  isSettingsOpen={isSettingsOpen}
-                  onToggleSettings={handleToggleSettings}
-                />
-              </div>
+          <div className="w-full h-full flex flex-col justify-between pt-4 pb-0 pointer-events-auto">
+            {/* Module Content Area: flex-1 min-h-0 strictly bounds module content above the navigation dock */}
+            <div className="flex-1 min-h-0 w-full px-3 relative z-10 flex flex-col overflow-hidden pointer-events-auto">
+              <AnimatePresence initial={false} custom={direction}>
+                <motion.div
+                  key={isSettingsOpen ? 'settings' : activeModule}
+                  custom={direction}
+                  variants={MODULE_VARIANTS}
+                  initial="enter"
+                  animate="center"
+                  exit="exit"
+                  className="w-full h-full flex flex-col min-h-0 justify-center pointer-events-auto"
+                >
+                  {renderModuleContent()}
+                </motion.div>
+              </AnimatePresence>
             </div>
-          )}
+
+            {/* Bottom Module Navigation Strip: shrink-0 anchored at bottom */}
+            <div className="shrink-0 w-full z-20 pointer-events-auto">
+              <IslandNavBar
+                activeModule={activeModule}
+                onSelectModule={handleSelectModule}
+                onPrevModule={handlePrevModule}
+                onNextModule={handleNextModule}
+                isSettingsOpen={isSettingsOpen}
+                onToggleSettings={handleToggleSettings}
+              />
+            </div>
+          </div>
         </div>
       </motion.div>
     </div>

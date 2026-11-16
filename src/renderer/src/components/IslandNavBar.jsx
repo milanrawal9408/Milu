@@ -42,7 +42,7 @@ export default function IslandNavBar({
             onPrevModule()
           }}
           title="Previous module (Left arrow)"
-          className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+          className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors pointer-events-auto cursor-pointer"
         >
           <ChevronLeft className="w-3.5 h-3.5" />
         </button>
@@ -62,7 +62,9 @@ export default function IslandNavBar({
                   onSelectModule(mod.id)
                 }}
                 title={mod.label}
-                className="relative px-2 py-1 rounded-md text-xs font-medium transition-colors flex items-center justify-center group"
+                aria-label={mod.label}
+                aria-selected={isActive}
+                className="relative px-2 py-1 rounded-md text-xs font-medium transition-colors flex items-center justify-center group cursor-pointer pointer-events-auto"
               >
                 {/* Active Indicator Pill */}
                 {isActive && (
@@ -73,7 +75,7 @@ export default function IslandNavBar({
                       stiffness: 450,
                       damping: 32
                     }}
-                    className="absolute inset-0 bg-white/15 rounded-md border border-white/20 shadow-sm"
+                    className="absolute inset-0 bg-white/15 rounded-md border border-white/20 shadow-sm pointer-events-none"
                   />
                 )}
 
@@ -98,7 +100,7 @@ export default function IslandNavBar({
             onNextModule()
           }}
           title="Next module (Right arrow)"
-          className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+          className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors pointer-events-auto cursor-pointer"
         >
           <ChevronRight className="w-3.5 h-3.5" />
         </button>
@@ -115,7 +117,7 @@ export default function IslandNavBar({
             onToggleSettings()
           }}
           title={isSettingsOpen ? 'Back to modules' : 'Settings & Customization'}
-          className={`relative p-1.5 rounded-md transition-colors ${
+          className={`relative p-1.5 rounded-md transition-colors pointer-events-auto cursor-pointer ${
             isSettingsOpen
               ? 'bg-indigo-500/30 text-indigo-300 border border-indigo-500/40 shadow-sm'
               : 'text-slate-400 hover:text-white hover:bg-white/10'

@@ -44,7 +44,7 @@ export default function SettingsView({
   const [activeTab, setActiveTab] = useState('appearance') // 'appearance' | 'system'
 
   return (
-    <div className="w-full h-full flex flex-col min-h-0 select-none text-white">
+    <div className="w-full h-full flex flex-col min-h-0 select-none text-white pointer-events-auto">
       {/* Header: Back Button + Title + Tabs + Window Controls */}
       <div className="shrink-0 flex items-center justify-between pb-1.5 mb-1.5 border-b border-white/10">
         <div className="flex items-center gap-2">
@@ -55,7 +55,7 @@ export default function SettingsView({
               onCloseSettings()
             }}
             title="Back to modules"
-            className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+            className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors pointer-events-auto cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
           </button>
@@ -71,7 +71,7 @@ export default function SettingsView({
                 e.stopPropagation()
                 setActiveTab('appearance')
               }}
-              className={`px-2 py-0.5 rounded-md text-[10px] font-medium transition-colors ${
+              className={`px-2 py-0.5 rounded-md text-[10px] font-medium transition-colors pointer-events-auto cursor-pointer ${
                 activeTab === 'appearance'
                   ? 'bg-indigo-500/30 text-indigo-300 font-semibold'
                   : 'text-slate-400 hover:text-white'
@@ -85,7 +85,7 @@ export default function SettingsView({
                 e.stopPropagation()
                 setActiveTab('system')
               }}
-              className={`px-2 py-0.5 rounded-md text-[10px] font-medium transition-colors ${
+              className={`px-2 py-0.5 rounded-md text-[10px] font-medium transition-colors pointer-events-auto cursor-pointer ${
                 activeTab === 'system'
                   ? 'bg-indigo-500/30 text-indigo-300 font-semibold'
                   : 'text-slate-400 hover:text-white'
@@ -102,7 +102,7 @@ export default function SettingsView({
             type="button"
             onClick={handleTogglePin}
             title={isPinned ? 'Always on Top (Enabled)' : 'Always on Top (Disabled)'}
-            className={`p-1 rounded-md transition-colors ${
+            className={`p-1 rounded-md transition-colors pointer-events-auto cursor-pointer ${
               isPinned
                 ? 'bg-indigo-500/20 text-indigo-400 hover:bg-indigo-500/30'
                 : 'text-slate-400 hover:bg-white/10 hover:text-white'
@@ -114,7 +114,7 @@ export default function SettingsView({
             type="button"
             onClick={handleMinimize}
             title="Minimize"
-            className="p-1 rounded-md text-slate-400 hover:bg-white/10 hover:text-white transition-colors"
+            className="p-1 rounded-md text-slate-400 hover:bg-white/10 hover:text-white transition-colors pointer-events-auto cursor-pointer"
           >
             <Minus className="w-3 h-3" />
           </button>
@@ -122,7 +122,7 @@ export default function SettingsView({
             type="button"
             onClick={handleClose}
             title="Close"
-            className="p-1 rounded-md text-slate-400 hover:bg-rose-500/20 hover:text-rose-400 transition-colors"
+            className="p-1 rounded-md text-slate-400 hover:bg-rose-500/20 hover:text-rose-400 transition-colors pointer-events-auto cursor-pointer"
           >
             <X className="w-3 h-3" />
           </button>
@@ -162,7 +162,7 @@ export default function SettingsView({
                         setEyeColor(preset.hex)
                       }}
                       title={preset.name}
-                      className={`w-4 h-4 rounded-full transition-transform ${
+                      className={`w-4 h-4 rounded-full transition-transform pointer-events-auto cursor-pointer ${
                         isSelected ? 'ring-2 ring-white scale-110' : 'hover:scale-105'
                       }`}
                       style={{
@@ -182,7 +182,7 @@ export default function SettingsView({
                       handleResetEyeColor()
                     }}
                     title="Reset to default cyan"
-                    className="p-1 rounded text-slate-400 hover:text-white"
+                    className="p-1 rounded text-slate-400 hover:text-white pointer-events-auto cursor-pointer"
                   >
                     <RotateCcw className="w-3 h-3" />
                   </button>
@@ -194,7 +194,7 @@ export default function SettingsView({
             <div className="grid grid-cols-2 gap-2">
               {/* Custom Picker */}
               <div className="flex items-center gap-1.5 bg-white/[0.03] p-1 rounded-lg border border-white/5">
-                <label className="relative cursor-pointer flex items-center gap-1 px-1 py-0.5 rounded bg-black/40 border border-white/10 hover:border-white/25">
+                <label className="relative cursor-pointer flex items-center gap-1 px-1 py-0.5 rounded bg-black/40 border border-white/10 hover:border-white/25 pointer-events-auto">
                   <span
                     className="w-3 h-3 rounded shadow-sm border border-white/20"
                     style={{ backgroundColor: eyeColor }}
@@ -204,7 +204,7 @@ export default function SettingsView({
                     type="color"
                     value={isValidHex(eyeColor) ? (eyeColor.startsWith('#') ? eyeColor : `#${eyeColor}`) : DEFAULT_EYE_COLOR}
                     onChange={(e) => setEyeColor(e.target.value)}
-                    className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                    className="absolute inset-0 opacity-0 cursor-pointer w-full h-full pointer-events-auto"
                   />
                 </label>
 
@@ -217,7 +217,7 @@ export default function SettingsView({
                     onClick={(e) => e.stopPropagation()}
                     maxLength={7}
                     placeholder="38bdf8"
-                    className="w-full bg-transparent text-[9px] font-mono text-white focus:outline-none uppercase"
+                    className="w-full bg-transparent text-[9px] font-mono text-white focus:outline-none uppercase pointer-events-auto select-text"
                   />
                   {isValidHex(hexInput) && (
                     <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
@@ -233,7 +233,7 @@ export default function SettingsView({
                     e.stopPropagation()
                     setAppearanceMode('subtle')
                   }}
-                  className={`flex-1 py-0.5 px-1 rounded text-[9px] font-medium text-center transition-colors ${
+                  className={`flex-1 py-0.5 px-1 rounded text-[9px] font-medium text-center transition-colors pointer-events-auto cursor-pointer ${
                     appearanceMode === 'subtle'
                       ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
                       : 'text-slate-400 hover:text-white'
@@ -247,7 +247,7 @@ export default function SettingsView({
                     e.stopPropagation()
                     setAppearanceMode('gradient')
                   }}
-                  className={`flex-1 py-0.5 px-1 rounded text-[9px] font-medium text-center transition-colors ${
+                  className={`flex-1 py-0.5 px-1 rounded text-[9px] font-medium text-center transition-colors pointer-events-auto cursor-pointer ${
                     appearanceMode === 'gradient'
                       ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
                       : 'text-slate-400 hover:text-white'
@@ -295,7 +295,7 @@ export default function SettingsView({
                   e.stopPropagation()
                   setAuroraEnabled((prev) => !prev)
                 }}
-                className={`relative inline-flex items-center h-4 w-8 shrink-0 rounded-full border transition-colors duration-200 focus:outline-none ${
+                className={`relative inline-flex items-center h-4 w-8 shrink-0 rounded-full border transition-colors duration-200 focus:outline-none pointer-events-auto cursor-pointer ${
                   auroraEnabled
                     ? 'bg-cyan-500/30 border-cyan-400/50'
                     : 'bg-white/10 border-white/15'

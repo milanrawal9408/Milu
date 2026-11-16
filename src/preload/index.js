@@ -55,6 +55,11 @@ contextBridge.exposeInMainWorld('api', {
     setSync: (payload) => ipcRenderer.sendSync('settings:set-sync', payload)
   },
 
+  // System notification dispatch
+  notification: {
+    show: (payload) => ipcRenderer.invoke('notification:show', payload)
+  },
+
   // Windows GSMTC Media Session Controls & Metadata
   media: {
     getState: () => ipcRenderer.invoke('media:get-state'),

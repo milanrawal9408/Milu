@@ -104,7 +104,7 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
   // =========================================================================
   if (!hasMedia) {
     return (
-      <div className="w-full h-full flex flex-col justify-between py-0.5 px-1.5 select-none">
+      <div className="w-full h-full flex flex-col justify-between py-0.5 px-1.5 select-none pointer-events-auto">
         {/* Section A: Header */}
         <div className="w-full flex items-center justify-between">
           <div className="flex items-center gap-1.5">
@@ -138,29 +138,29 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
               Waiting for Windows media session
             </p>
 
-            {/* Inactive Playback Controls */}
+            {/* Playback Controls (Clickable to trigger or resume playback) */}
             <div className="flex items-center gap-3.5 mt-2.5">
               <button
                 type="button"
-                disabled
-                className="p-1.5 rounded-full text-slate-500 opacity-60 cursor-not-allowed"
-                title="Previous (No media)"
+                onClick={handlePrev}
+                className="p-1.5 rounded-full text-slate-500 hover:text-slate-300 hover:bg-white/10 active:scale-95 transition-all cursor-pointer pointer-events-auto"
+                title="Previous Track"
               >
                 <SkipBack className="w-4 h-4 fill-current" />
               </button>
               <button
                 type="button"
-                disabled
-                className="w-8 h-8 rounded-full bg-white/20 text-black/40 flex items-center justify-center cursor-not-allowed"
-                title="Play (No media)"
+                onClick={handleToggle}
+                className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center active:scale-95 transition-all cursor-pointer pointer-events-auto shadow-sm"
+                title="Play / Resume"
               >
                 <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
               </button>
               <button
                 type="button"
-                disabled
-                className="p-1.5 rounded-full text-slate-500 opacity-60 cursor-not-allowed"
-                title="Next (No media)"
+                onClick={handleNext}
+                className="p-1.5 rounded-full text-slate-500 hover:text-slate-300 hover:bg-white/10 active:scale-95 transition-all cursor-pointer pointer-events-auto"
+                title="Next Track"
               >
                 <SkipForward className="w-4 h-4 fill-current" />
               </button>
@@ -186,7 +186,7 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
   // STATE 2: Active Media Session (Playing or Paused)
   // =========================================================================
   return (
-    <div className="w-full h-full flex flex-col justify-between py-0.5 px-1.5 select-none">
+    <div className="w-full h-full flex flex-col justify-between py-0.5 px-1.5 select-none pointer-events-auto">
       {/* Section A: Header (Playback state communicated visually through turntable) */}
       <div className="w-full flex items-center justify-between">
         <div className="flex items-center gap-1.5">
@@ -251,7 +251,7 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
               onClick={handlePrev}
               disabled={!canPrev}
               title={canPrev ? 'Previous Track' : 'Previous (Unsupported)'}
-              className={`p-1.5 rounded-full transition-all ${
+              className={`p-1.5 rounded-full transition-all pointer-events-auto ${
                 canPrev
                   ? 'text-white/90 hover:text-white hover:bg-white/15 active:scale-95 cursor-pointer'
                   : 'text-slate-500 opacity-60 cursor-not-allowed'
@@ -272,7 +272,7 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
                   ? 'Pause'
                   : 'Play'
               }
-              className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-all pointer-events-auto ${
                 isPlayButtonDisabled
                   ? 'bg-white/30 text-black/50 opacity-30 cursor-not-allowed'
                   : 'bg-white text-black shadow-md shadow-white/20 hover:scale-105 active:scale-95 hover:bg-slate-100 hover:shadow-cyan-400/20 cursor-pointer'
@@ -291,7 +291,7 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
               onClick={handleNext}
               disabled={!canNext}
               title={canNext ? 'Next Track' : 'Next (Unsupported)'}
-              className={`p-1.5 rounded-full transition-all ${
+              className={`p-1.5 rounded-full transition-all pointer-events-auto ${
                 canNext
                   ? 'text-white/90 hover:text-white hover:bg-white/15 active:scale-95 cursor-pointer'
                   : 'text-slate-500 opacity-60 cursor-not-allowed'

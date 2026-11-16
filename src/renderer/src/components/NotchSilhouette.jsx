@@ -66,13 +66,27 @@ export default function NotchSilhouette({
       }
     : undefined
 
+  const svgAnimProps = animateWidth
+    ? {
+        initial: false,
+        animate: { width: `${totalW}px` },
+        transition: pathTransition
+      }
+    : {}
+
+  const pathAnimProps = animateWidth
+    ? {
+        initial: false,
+        animate: { d: path },
+        transition: pathTransition
+      }
+    : {}
+
   return (
     <SvgComponent
       aria-hidden="true"
       className={`absolute top-0 pointer-events-none select-none block ${className}`}
-      initial={false}
-      animate={animateWidth ? { width: `${totalW}px` } : undefined}
-      transition={pathTransition}
+      {...svgAnimProps}
       style={{
         left: -s,
         width: `${totalW}px`,
@@ -85,9 +99,7 @@ export default function NotchSilhouette({
         <clipPath id={clipId}>
           <PathComponent
             d={path}
-            initial={false}
-            animate={animateWidth ? { d: path } : undefined}
-            transition={pathTransition}
+            {...pathAnimProps}
           />
         </clipPath>
 
@@ -130,9 +142,7 @@ export default function NotchSilhouette({
       {/* Pure Black Base Silhouette */}
       <PathComponent
         d={path}
-        initial={false}
-        animate={animateWidth ? { d: path } : undefined}
-        transition={pathTransition}
+        {...pathAnimProps}
         fill="#000000"
         stroke="none"
         shapeRendering="geometricPrecision"
@@ -143,9 +153,7 @@ export default function NotchSilhouette({
         {/* Subtle upper gloss sheen */}
         <PathComponent
           d={path}
-          initial={false}
-          animate={animateWidth ? { d: path } : undefined}
-          transition={pathTransition}
+          {...pathAnimProps}
           fill={`url(#${domeGradId})`}
           shapeRendering="geometricPrecision"
         />
@@ -153,9 +161,7 @@ export default function NotchSilhouette({
         {/* Subtle lower depth reflection */}
         <PathComponent
           d={path}
-          initial={false}
-          animate={animateWidth ? { d: path } : undefined}
-          transition={pathTransition}
+          {...pathAnimProps}
           fill={`url(#${bottomSheenId})`}
           shapeRendering="geometricPrecision"
         />
@@ -163,9 +169,7 @@ export default function NotchSilhouette({
         {/* 0.7px inner glass bevel following exact notch ears and rounded bottom */}
         <PathComponent
           d={path}
-          initial={false}
-          animate={animateWidth ? { d: path } : undefined}
-          transition={pathTransition}
+          {...pathAnimProps}
           fill="none"
           stroke={`url(#${rimGradId})`}
           strokeWidth="1.4"

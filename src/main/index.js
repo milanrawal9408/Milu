@@ -20,6 +20,9 @@ if (!gotTheLock) {
   })
 
   app.whenReady().then(() => {
+    if (process.platform === 'win32') {
+      app.setAppUserModelId('com.milu.productivityisland')
+    }
     // Initialize Windows GSMTC media bridge
     initMediaBridge(() => mainWindow)
 

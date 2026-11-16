@@ -1,187 +1,274 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState } from 'react'
 import { motion } from 'framer-motion'
-import { Play, Pause, RotateCcw, Coffee, Flame, CheckCircle2 } from 'lucide-react'
+import {
+  Play,
+  Pause,
+  RotateCcw,
+  SkipForward,
+  Settings2
+} from 'lucide-react'
+import { usePomodoro } from '../../hooks/usePomodoro.js'
+import { MODES_CONFIG } from '../../services/pomodoroService.js'
+import PomodoroSettingsView from './PomodoroSettingsView.jsx'
 
-const MODES = {
-  focus: { label: 'Focus', defaultSeconds: 25 * 60, color: 'text-amber-400', bg: 'bg-amber-500/10', border: 'border-amber-500/30' },
-  shortBreak: { label: 'Short Break', defaultSeconds: 5 * 60, color: 'text-emerald-400', bg: 'bg-emerald-500/10', border: 'border-emerald-500/30' },
-  longBreak: { label: 'Long Break', defaultSeconds: 15 * 60, color: 'text-cyan-400', bg: 'bg-cyan-500/10', border: 'border-cyan-500/30' }
-}
+const SESSION_CHOICES = [
+  { id: 'focus', label: 'Focus' },
+  { id: 'shortBreak', label: 'Short Break' },
+  { id: 'longBreak', label: 'Long Break' }
+]
 
+/**
+ * PomodoroModule
+ * Refined layout:
+ * - LEFT: Genuine circular countdown timer displaying ONLY the countdown and progress ring.
+ * - RIGHT: Premium segmented session selector (Focus | Short Break | Long Break) and timer controls.
+ */
 export default function PomodoroModule() {
-  const [mode, setMode] = useState('focus')
-  const [secondsLeft, setSecondsLeft] = useState(MODES.focus.defaultSeconds)
-  const [isRunning, setIsRunning] = useState(false)
-  const [completedSessions, setCompletedSessions] = useState(() => {
-    try {
-      const saved = localStorage.getItem('milu_pomodoro_completed')
-      return saved ? parseInt(saved, 10) : 1
-    } catch {
-      return 1
-    }
-  })
+  const [showSettings, setShowSettings] = useState(false)
 
-  const timerRef = useRef(null)
+  const {
+    mode,
+    status,
+    formattedTime,
+    remainingSeconds,
+    totalDurationSeconds,
+    settings,
+    toggleStartPause,
+    reset,
+    skip,
+    switchMode,
+    updateSettings,
+    resetSettings
+  } = usePomodoro()
 
-  useEffect(() => {
-    if (isRunning) {
-      timerRef.current = setInterval(() => {
-        setSecondsLeft((prev) => {
-          if (prev <= 1) {
-            // Timer finished
-            setIsRunning(false)
-            if (mode === 'focus') {
-              setCompletedSessions((c) => {
-                const next = c + 1
-                try {
-                  localStorage.setItem('milu_pomodoro_completed', next.toString())
-                } catch (e) {}
-                return next
-              })
-              setMode('shortBreak')
-              return MODES.shortBreak.defaultSeconds
-            } else {
-              setMode('focus')
-              return MODES.focus.defaultSeconds
-            }
-          }
-          return prev - 1
-        })
-      }, 1000)
-    } else {
-      if (timerRef.current) clearInterval(timerRef.current)
-    }
+  const currentModeConfig = MODES_CONFIG[mode] || MODES_CONFIG.focus
+  const isRunning = status === 'running'
+  const isPaused = status === 'paused'
 
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current)
-    }
-  }, [isRunning, mode])
+  // Circular timer geometry (104x104px SVG, radius = 45)
+  const RADIUS = 45
+  const CIRCUMFERENCE = 2 * Math.PI * RADIUS // ~282.743
+  const safeTotal = typeof totalDurationSeconds === 'number' && totalDurationSeconds > 0 ? totalDurationSeconds : 1500
+  const safeRemaining = typeof remainingSeconds === 'number' && !isNaN(remainingSeconds) ? Math.max(0, remainingSeconds) : safeTotal
+  const safeRatio = Math.max(0, Math.min(1, safeRemaining / safeTotal))
+  const strokeDashoffset = Number((CIRCUMFERENCE * (1 - safeRatio)).toFixed(2))
 
-  const switchMode = (newMode) => {
-    setIsRunning(false)
-    setMode(newMode)
-    setSecondsLeft(MODES[newMode].defaultSeconds)
+  if (showSettings) {
+    return (
+      <PomodoroSettingsView
+        settings={settings}
+        updateSettings={updateSettings}
+        resetSettings={resetSettings}
+        onClose={() => setShowSettings(false)}
+      />
+    )
   }
-
-  const toggleTimer = (e) => {
-    e.stopPropagation()
-    setIsRunning((prev) => !prev)
-  }
-
-  const resetTimer = (e) => {
-    e.stopPropagation()
-    setIsRunning(false)
-    setSecondsLeft(MODES[mode].defaultSeconds)
-  }
-
-  const minutes = Math.floor(secondsLeft / 60)
-  const seconds = secondsLeft % 60
-  const formattedTime = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`
-  const totalSeconds = MODES[mode].defaultSeconds
-  const progress = ((totalSeconds - secondsLeft) / totalSeconds) * 100
 
   return (
-    <div className="w-full h-full flex items-center justify-between px-4 py-1 select-none">
-      {/* Left: Mode Switcher & Session Dots */}
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center gap-1 bg-white/5 p-0.5 rounded-lg border border-white/10">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              switchMode('focus')
-            }}
-            className={`px-2 py-0.5 rounded-md text-[10px] font-medium transition-colors flex items-center gap-1 ${
-              mode === 'focus' ? 'bg-amber-500/20 text-amber-300 font-semibold' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <Flame className="w-2.5 h-2.5" />
-            Focus
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              switchMode('shortBreak')
-            }}
-            className={`px-2 py-0.5 rounded-md text-[10px] font-medium transition-colors flex items-center gap-1 ${
-              mode === 'shortBreak' ? 'bg-emerald-500/20 text-emerald-300 font-semibold' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            <Coffee className="w-2.5 h-2.5" />
-            Break
-          </button>
+    <div className="w-full h-full flex flex-col justify-between py-0.5 px-1.5 select-none text-white pointer-events-auto">
+      {/* Top Header matching Music module's NOW PLAYING typography and spacing */}
+      <div className="w-full flex items-center justify-between">
+        <div className="flex items-center gap-1.5">
+          <span className="text-[9px] font-semibold tracking-[0.18em] uppercase text-slate-400">
+            Pomodoro
+          </span>
         </div>
+      </div>
 
-        {/* Completed Sessions Dots */}
-        <div className="flex items-center gap-1.5 px-0.5">
-          <span className="text-[9px] text-slate-400 font-mono">Cycle:</span>
-          <div className="flex items-center gap-1">
-            {[1, 2, 3, 4].map((dot) => {
-              const filled = (completedSessions % 4 || 4) >= dot
+      {/* Main Content Area: Left circular timer and Right session controls */}
+      <div className="w-full flex-1 flex items-center justify-between my-auto">
+        {/* =====================================================================
+            LEFT: Circular Countdown Timer (Displays ONLY countdown & progress ring)
+            ===================================================================== */}
+        <div className="shrink-0 flex items-center justify-center relative w-[104px] h-[104px] ml-0.5">
+        <svg
+          width="104"
+          height="104"
+          viewBox="0 0 104 104"
+          className="overflow-visible select-none -rotate-90"
+          style={{
+            filter: isRunning
+              ? `drop-shadow(0 0 8px ${currentModeConfig.colorGlow})`
+              : undefined
+          }}
+        >
+          {/* Subtle background track */}
+          <circle
+            cx="52"
+            cy="52"
+            r={RADIUS}
+            stroke="rgba(255, 255, 255, 0.08)"
+            strokeWidth="5"
+            fill="none"
+          />
+
+          {/* Animated circular progress stroke representing remaining time */}
+          <motion.circle
+            cx="52"
+            cy="52"
+            r={RADIUS}
+            stroke={currentModeConfig.colorHex}
+            strokeWidth="5"
+            strokeLinecap="round"
+            strokeDasharray={CIRCUMFERENCE}
+            strokeDashoffset={strokeDashoffset}
+            initial={{ strokeDashoffset }}
+            animate={{ strokeDashoffset }}
+            transition={{ duration: 0.35, ease: 'easeOut' }}
+            fill="none"
+          />
+        </svg>
+
+        {/* Center Countdown Display: Only remaining countdown inside */}
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <span
+            className={`text-2xl font-bold font-mono tracking-tight drop-shadow-md transition-colors ${
+              isRunning
+                ? currentModeConfig.colorText
+                : isPaused
+                  ? 'text-amber-200'
+                  : 'text-white'
+            }`}
+          >
+            {formattedTime}
+          </span>
+        </div>
+      </div>
+
+      {/* =====================================================================
+          RIGHT: Redesigned Segmented Session Selector & Timer Controls
+          ===================================================================== */}
+      <div className="flex-1 min-w-0 pl-6 pr-1 flex flex-col justify-center gap-3.5">
+        {/* Row 1: Premium Segmented Session Selector & Settings Button */}
+        <div className="flex items-center justify-between gap-2">
+          {/* Segmented Navigation Container */}
+          <div className="flex items-center bg-white/[0.04] p-0.5 rounded-xl border border-white/10 relative backdrop-blur-sm">
+            {SESSION_CHOICES.map((choice) => {
+              const isActive = mode === choice.id
               return (
-                <div
-                  key={dot}
-                  className={`w-2 h-2 rounded-full transition-colors ${
-                    filled ? 'bg-amber-400 shadow-[0_0_4px_rgba(251,191,36,0.6)]' : 'bg-white/10'
+                <button
+                  key={choice.id}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    switchMode(choice.id)
+                  }}
+                  className={`px-3 py-1 rounded-lg text-[10px] font-medium tracking-tight relative transition-colors duration-200 z-10 pointer-events-auto cursor-pointer ${
+                    isActive
+                      ? choice.id === 'focus'
+                        ? 'text-amber-300 font-semibold'
+                        : choice.id === 'shortBreak'
+                          ? 'text-sky-300 font-semibold'
+                          : 'text-fuchsia-300 font-semibold'
+                      : 'text-slate-400 hover:text-slate-200'
                   }`}
-                />
+                >
+                  {/* Sliding active indicator capsule */}
+                  {isActive && (
+                    <motion.div
+                      layoutId="activePomodoroSegment"
+                      className={`absolute inset-0 rounded-lg -z-10 border pointer-events-none ${
+                        choice.id === 'focus'
+                          ? 'bg-amber-500/20 border-amber-500/40 shadow-[0_0_10px_rgba(251,191,36,0.2)]'
+                          : choice.id === 'shortBreak'
+                            ? 'bg-sky-500/20 border-sky-500/40 shadow-[0_0_10px_rgba(56,189,248,0.2)]'
+                            : 'bg-fuchsia-500/20 border-fuchsia-500/40 shadow-[0_0_10px_rgba(217,70,239,0.2)]'
+                      }`}
+                      transition={{ type: 'spring', bounce: 0.18, duration: 0.35 }}
+                    />
+                  )}
+                  <span>{choice.label}</span>
+                </button>
               )
             })}
           </div>
-          <span className="text-[9px] text-amber-300/80 font-mono">#{completedSessions}</span>
-        </div>
-      </div>
 
-      {/* Center: Big Digital Clock & Progress Bar */}
-      <div className="flex flex-col items-center">
-        <div className="text-2xl font-bold font-mono tracking-tight text-white drop-shadow-md">
-          {formattedTime}
+          {/* Settings Gear Button */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              setShowSettings(true)
+            }}
+            title="Pomodoro Settings"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors pointer-events-auto cursor-pointer"
+          >
+            <Settings2 className="w-3.5 h-3.5" />
+          </button>
         </div>
-        <div className="w-24 h-1 bg-white/10 rounded-full overflow-hidden mt-1">
-          <motion.div
-            className={`h-full ${mode === 'focus' ? 'bg-amber-400' : 'bg-emerald-400'}`}
-            style={{ width: `${progress}%` }}
-            transition={{ ease: 'linear', duration: 0.3 }}
-          />
+
+        {/* Row 2: Timer Controls (Reset, Dynamic Start/Pause/Resume, Skip) */}
+        <div className="flex items-center gap-2">
+          {/* Reset Button */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              reset()
+            }}
+            title="Reset session timer"
+            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 active:scale-95 transition-all pointer-events-auto cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+
+          {/* Dynamic Primary Action Button (Start / Pause / Resume) */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              toggleStartPause()
+            }}
+            title={isRunning ? 'Pause' : isPaused ? 'Resume' : 'Start'}
+            className={`px-4 py-1.5 rounded-xl font-semibold text-xs flex items-center gap-1.5 transition-all active:scale-95 shadow-md pointer-events-auto cursor-pointer ${
+              isRunning
+                ? mode === 'focus'
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 shadow-amber-500/10'
+                  : mode === 'shortBreak'
+                    ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40 hover:bg-sky-500/30 shadow-sky-500/10'
+                    : 'bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/40 hover:bg-fuchsia-500/30 shadow-fuchsia-500/10'
+                : isPaused
+                  ? mode === 'focus'
+                    ? 'bg-amber-400 text-black hover:bg-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.5)]'
+                    : mode === 'shortBreak'
+                      ? 'bg-sky-400 text-black hover:bg-sky-300 shadow-[0_0_12px_rgba(56,189,248,0.5)]'
+                      : 'bg-fuchsia-400 text-black hover:bg-fuchsia-300 shadow-[0_0_12px_rgba(217,70,239,0.5)]'
+                  : 'bg-white text-black hover:bg-slate-100 hover:scale-105 shadow-white/15'
+            }`}
+          >
+            {isRunning ? (
+              <>
+                <Pause className="w-3.5 h-3.5 fill-current" />
+                <span>Pause</span>
+              </>
+            ) : isPaused ? (
+              <>
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Resume</span>
+              </>
+            ) : (
+              <>
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Start</span>
+              </>
+            )}
+          </button>
+
+          {/* Skip Button */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              skip()
+            }}
+            title="Skip session without counting"
+            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 active:scale-95 transition-all pointer-events-auto cursor-pointer"
+          >
+            <SkipForward className="w-3.5 h-3.5" />
+          </button>
         </div>
-      </div>
-
-      {/* Right: Controls (Start / Pause & Reset) */}
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={resetTimer}
-          title="Reset Timer"
-          className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={toggleTimer}
-          title={isRunning ? 'Pause' : 'Start'}
-          className={`px-3 py-1.5 rounded-xl font-medium text-xs flex items-center gap-1.5 transition-all shadow-md ${
-            isRunning
-              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30'
-              : 'bg-white text-black hover:scale-105 active:scale-95 shadow-white/15'
-          }`}
-        >
-          {isRunning ? (
-            <>
-              <Pause className="w-3.5 h-3.5 fill-current" />
-              <span>Pause</span>
-            </>
-          ) : (
-            <>
-              <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Start</span>
-            </>
-          )}
-        </button>
       </div>
     </div>
-  )
+  </div>
+)
 }
-

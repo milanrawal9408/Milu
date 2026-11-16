@@ -56,7 +56,7 @@ export default function TodoModule() {
   const totalCount = todos.length
 
   return (
-    <div className="w-full h-full flex flex-col min-h-0 justify-between px-1 select-none">
+    <div className="w-full h-full flex flex-col min-h-0 justify-between px-1 select-none pointer-events-auto">
       {/* Top Header & Quick Add */}
       <div className="flex items-center justify-between gap-2">
         <form onSubmit={handleAdd} className="flex-1 flex items-center gap-1.5">
@@ -66,13 +66,13 @@ export default function TodoModule() {
             onChange={(e) => setInputValue(e.target.value)}
             onClick={(e) => e.stopPropagation()}
             placeholder="Add task & press Enter..."
-            className="flex-1 bg-white/[0.06] border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400/50 transition-colors"
+            className="flex-1 bg-white/[0.06] border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400/50 transition-colors pointer-events-auto select-text"
           />
           <button
             type="submit"
             onClick={handleAdd}
             title="Add task"
-            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors shrink-0"
+            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors shrink-0 pointer-events-auto cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
@@ -94,7 +94,7 @@ export default function TodoModule() {
             <div
               key={todo.id}
               onClick={(e) => toggleTodo(todo.id, e)}
-              className="flex items-center justify-between px-2 py-1 rounded-md bg-white/[0.03] hover:bg-white/[0.06] border border-white/5 cursor-pointer group transition-colors"
+              className="flex items-center justify-between px-2 py-1 rounded-md bg-white/[0.03] hover:bg-white/[0.06] border border-white/5 cursor-pointer group transition-colors pointer-events-auto"
             >
               <div className="flex items-center gap-2 truncate flex-1 mr-2">
                 {todo.completed ? (
@@ -117,7 +117,7 @@ export default function TodoModule() {
                 type="button"
                 onClick={(e) => deleteTodo(todo.id, e)}
                 title="Delete task"
-                className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-500 hover:text-rose-400 rounded transition-opacity"
+                className="opacity-0 group-hover:opacity-100 p-0.5 text-slate-500 hover:text-rose-400 rounded transition-opacity pointer-events-auto cursor-pointer"
               >
                 <Trash2 className="w-3 h-3" />
               </button>

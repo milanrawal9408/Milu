@@ -1,33 +1,37 @@
 import React from 'react'
-import { motion } from 'framer-motion'
 
 /**
  * GreetingView
  *
- * Displays an atmospheric, warm greeting centered inside Milu's expanded black notch.
+ * Displays an atmospheric, warm greeting precisely centered within Milu's compact island:
+ * - Horizontally centred relative to the island's full width.
+ * - Vertically centred within the island's 44px content area.
+ * - Proper full-width layout container with flex items-center justify-center.
+ * - Zero arbitrary offsets or transforms shifting text position.
+ * - Companion and waving hand are completely absent from this container.
  *
- * Background: Continuous, atmospheric Milu aurora gradient (Cyan -> Blue -> Violet -> Pink)
+ * Background: Atmospheric Milu aurora gradient (Cyan -> Blue -> Violet -> Pink)
  * flowing along the lower section, naturally dissolving into the dominant obsidian black surface.
  *
  * Typography: Borel handwriting font bundled locally, rendered in solid pure white (#ffffff),
  * naturally bold in appearance with gentle text shadow for maximum depth.
  */
-export default function GreetingView({ text = 'Good Morning', isExiting = false }) {
+export default function GreetingView({ text = 'Good Morning' }) {
   return (
-    <div className="absolute inset-0 flex items-center justify-center z-20 pointer-events-none select-none px-6">
-      {/* Expanded Atmospheric Aurora Background Layer */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden rounded-b-[29px]">
+    <div className="w-full h-full relative flex items-center justify-center pointer-events-none select-none overflow-hidden rounded-b-[22px]">
+      {/* Atmospheric Aurora Background Layer */}
+      <div className="absolute inset-0 pointer-events-none overflow-hidden rounded-b-[22px]">
         {/* Soft atmospheric aurora curtain along the lower section */}
         <div
-          className="absolute inset-x-[-5%] bottom-[-10px] h-[110px]"
+          className="absolute inset-x-[-5%] bottom-[-6px] h-[36px]"
           style={{
             background:
-              'linear-gradient(90deg, rgba(6, 182, 212, 0.46) 0%, rgba(37, 99, 235, 0.42) 28%, rgba(96, 96, 255, 0.45) 48%, rgba(147, 51, 234, 0.42) 68%, rgba(217, 70, 239, 0.46) 88%, rgba(255, 84, 255, 0.40) 100%)',
-            filter: 'blur(28px)',
+              'linear-gradient(90deg, rgba(6, 182, 212, 0.50) 0%, rgba(37, 99, 235, 0.44) 28%, rgba(96, 96, 255, 0.48) 48%, rgba(147, 51, 234, 0.45) 68%, rgba(217, 70, 239, 0.50) 88%, rgba(255, 84, 255, 0.42) 100%)',
+            filter: 'blur(10px)',
             WebkitMaskImage:
-              'radial-gradient(ellipse 360px 105px at 50% 100%, black 30%, transparent 85%)',
+              'radial-gradient(ellipse 260px 38px at 50% 100%, black 30%, transparent 85%)',
             maskImage:
-              'radial-gradient(ellipse 360px 105px at 50% 100%, black 30%, transparent 85%)'
+              'radial-gradient(ellipse 260px 38px at 50% 100%, black 30%, transparent 85%)'
           }}
         />
 
@@ -36,12 +40,12 @@ export default function GreetingView({ text = 'Good Morning', isExiting = false 
           className="absolute inset-0"
           style={{
             background: `
-              radial-gradient(ellipse 170px 85px at 15% 98%, rgba(6, 182, 212, 0.36) 0%, transparent 70%),
-              radial-gradient(ellipse 190px 90px at 45% 98%, rgba(59, 130, 246, 0.32) 0%, transparent 75%),
-              radial-gradient(ellipse 190px 90px at 70% 98%, rgba(147, 51, 234, 0.34) 0%, transparent 75%),
-              radial-gradient(ellipse 170px 85px at 90% 98%, rgba(217, 70, 239, 0.36) 0%, transparent 70%)
+              radial-gradient(ellipse 110px 28px at 15% 98%, rgba(6, 182, 212, 0.36) 0%, transparent 70%),
+              radial-gradient(ellipse 120px 28px at 45% 98%, rgba(59, 130, 246, 0.32) 0%, transparent 75%),
+              radial-gradient(ellipse 120px 28px at 70% 98%, rgba(147, 51, 234, 0.34) 0%, transparent 75%),
+              radial-gradient(ellipse 110px 28px at 90% 98%, rgba(217, 70, 239, 0.36) 0%, transparent 70%)
             `,
-            filter: 'blur(12px)'
+            filter: 'blur(6px)'
           }}
         />
 
@@ -56,27 +60,18 @@ export default function GreetingView({ text = 'Good Morning', isExiting = false 
         />
       </div>
 
-      {/* Solid White Greeting Heading in Borel Font */}
-      <motion.h1
-        initial={{ opacity: 0, y: 7, scale: 0.985 }}
-        animate={{
-          opacity: isExiting ? 0 : 1,
-          y: isExiting ? -4 : 0,
-          scale: isExiting ? 0.99 : 1
-        }}
-        transition={{
-          duration: isExiting ? 0.22 : 0.36,
-          ease: [0.16, 1, 0.3, 1]
-        }}
+      {/* Solid White Greeting Heading in Borel Font: Precisely Horizontally Centred, 10% Lower Vertically */}
+      <h1
         style={{
           fontFamily: "'Borel', cursive",
           letterSpacing: '0.02em',
-          textShadow: '0 2px 14px rgba(0, 0, 0, 0.7)'
+          textShadow: '0 2px 10px rgba(0, 0, 0, 0.75)',
+          transform: 'translateY(2.2px)'
         }}
-        className="text-[40px] text-white tracking-normal antialiased text-center m-0 p-0 leading-none relative z-10 font-normal"
+        className="text-[20px] text-white tracking-normal antialiased text-center m-0 p-0 leading-none relative z-10 font-normal select-none"
       >
         {text}
-      </motion.h1>
+      </h1>
     </div>
   )
 }

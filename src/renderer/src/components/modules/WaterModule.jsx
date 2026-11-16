@@ -44,7 +44,7 @@ export default function WaterModule() {
   const isGoalReached = glasses >= TARGET_GLASSES
 
   return (
-    <div className="w-full h-full flex items-center justify-between px-4 py-1 select-none">
+    <div className="w-full h-full flex items-center justify-between px-4 py-1 select-none pointer-events-auto">
       {/* Left: Water Flask / Gauge Graphic */}
       <div className="flex items-center gap-3">
         <div className="w-10 h-16 rounded-xl bg-black/60 border border-cyan-500/30 p-1 flex flex-col justify-end relative overflow-hidden shadow-inner shrink-0">
@@ -101,7 +101,7 @@ export default function WaterModule() {
           type="button"
           onClick={resetCount}
           title="Reset to 0"
-          className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+          className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors pointer-events-auto cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
         </button>
@@ -112,7 +112,7 @@ export default function WaterModule() {
             onClick={removeGlass}
             disabled={glasses === 0}
             title="Remove 250ml"
-            className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 disabled:hover:bg-white/10 text-white flex items-center justify-center transition-all active:scale-95"
+            className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 disabled:hover:bg-white/10 text-white flex items-center justify-center transition-all active:scale-95 pointer-events-auto cursor-pointer"
           >
             <Minus className="w-3.5 h-3.5" />
           </button>
@@ -121,7 +121,7 @@ export default function WaterModule() {
             type="button"
             onClick={addGlass}
             title="Drink 250ml (1 glass)"
-            className="px-2.5 h-7 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs flex items-center gap-1 shadow-md shadow-cyan-500/25 transition-all active:scale-95"
+            className="px-2.5 h-7 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-black font-semibold text-xs flex items-center gap-1 shadow-md shadow-cyan-500/25 transition-all active:scale-95 pointer-events-auto cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
             <span>250ml</span>
