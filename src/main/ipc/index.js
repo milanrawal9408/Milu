@@ -11,6 +11,7 @@ import { getLatestMediaState, mediaActions } from '../mediaBridge.js'
 import {
   inspectShelfFiles,
   pickShelfFiles,
+  pickShelfFolders,
   openShelfFile,
   revealShelfFile,
   copyShelfFiles
@@ -565,6 +566,21 @@ export function registerIpcHandlers(ipcMain, getWindow) {
     } catch (err) {
       console.error('[Shelf] Failed to pick files:', err)
       return { canceled: true, files: [], error: 'Failed to open file dialog' }
+    } finally {
+      isNativeDialogOpen = false
+      outsideCount = 0
+    }
+  })
+
+  ipcMain.handle('shelf:pick-folders', async () => {
+    const win = getWindow()
+    isNativeDialogOpen = true
+    outsideCount = 0
+    try {
+      return await pickShelfFolders(win)
+    } catch (err) {
+      console.error('[Shelf] Failed to pick folders:', err)
+      return { canceled: true, files: [], error: 'Failed to open folder dialog' }
     } finally {
       isNativeDialogOpen = false
       outsideCount = 0

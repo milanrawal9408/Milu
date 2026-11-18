@@ -10,10 +10,13 @@ import {
   Folder,
   File,
   FolderOpen,
+  FolderPlus,
   FolderSearch,
   AlertTriangle,
   Copy,
   Check,
+  Minus,
+  Trash2,
   Plus,
   X
 } from 'lucide-react'
@@ -164,10 +167,13 @@ export default function ShelfModule({
   const [isBusy, setIsBusy] = useState(false)
   const [statusBanner, setStatusBanner] = useState(null) // { text: string, tone: 'info' | 'warn' }
   const [copiedId, setCopiedId] = useState(null)
+  const [selectedPaths, setSelectedPaths] = useState(() => new Set())
+  const [batchCopiedState, setBatchCopiedState] = useState(null) // { kind: 'all' | 'selected', count: number }
 
   const dragDepthRef = useRef(0)
   const statusTimerRef = useRef(null)
   const copiedTimerRef = useRef(null)
+  const batchCopiedTimerRef = useRef(null)
   const lastConsumedDropIdRef = useRef(null)
   const filesRef = useRef(files)
   filesRef.current = files
@@ -187,8 +193,39 @@ export default function ShelfModule({
     return () => {
       if (statusTimerRef.current) clearTimeout(statusTimerRef.current)
       if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current)
+      if (batchCopiedTimerRef.current) clearTimeout(batchCopiedTimerRef.current)
     }
   }, [])
+
+  // Prune any selected path that is no longer present on the shelf
+  useEffect(() => {
+    setSelectedPaths((prev) => {
+      if (prev.size === 0) return prev
+      const validKeys = new Set(files.map((f) => toShelfPathKey(f.path)))
+      let changed = false
+      const next = new Set()
+      for (const key of prev) {
+        if (validKeys.has(key)) next.add(key)
+        else changed = true
+      }
+      return changed ? next : prev
+    })
+  }, [files])
+
+  // Escape clears active multi-selection without collapsing Milu's island
+  useEffect(() => {
+    if (selectedPaths.size === 0) return
+    const handleEscape = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        e.stopImmediatePropagation()
+        setSelectedPaths(new Set())
+      }
+    }
+    window.addEventListener('keydown', handleEscape, true)
+    return () => window.removeEventListener('keydown', handleEscape, true)
+  }, [selectedPaths.size])
 
   // Centralized synchronous state update + localStorage persistence
   const updateFiles = useCallback((updater) => {
@@ -438,6 +475,25 @@ export default function ShelfModule({
     }
   }
 
+  const handleBrowseFolders = async (e) => {
+    e.stopPropagation()
+    const pickApi = window.api?.shelf?.pickFolders
+    if (typeof pickApi !== 'function' || isBusy) return
+
+    setIsBusy(true)
+    try {
+      const res = await pickApi()
+      if (!res?.canceled && Array.isArray(res?.files) && res.files.length > 0) {
+        mergeInspectedFiles(res.files)
+      }
+    } catch (err) {
+      console.error('Browse folders failed:', err)
+      showStatus('Could not open folder picker', 'warn')
+    } finally {
+      setIsBusy(false)
+    }
+  }
+
   const handleOpenFile = async (file, e) => {
     if (e) e.stopPropagation()
     if (!file || !file.exists) {
@@ -551,6 +607,118 @@ export default function ShelfModule({
     }
   }
 
+  const markMissingPaths = useCallback(
+    (missingPaths) => {
+      if (!Array.isArray(missingPaths) || missingPaths.length === 0) return
+      const missingKeys = new Set(missingPaths.map((p) => toShelfPathKey(p)))
+      updateFiles((prev) =>
+        prev.map((item) =>
+          missingKeys.has(toShelfPathKey(item.path))
+            ? { ...item, exists: false, thumbnail: null }
+            : item
+        )
+      )
+    },
+    [updateFiles]
+  )
+
+  const handleToggleSelect = (filePath, e) => {
+    e.stopPropagation()
+    const key = toShelfPathKey(filePath)
+    if (!key) return
+    setSelectedPaths((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  const handleToggleSelectAll = (e) => {
+    e.stopPropagation()
+    if (files.length === 0) return
+    setSelectedPaths((prev) => {
+      if (prev.size >= files.length) {
+        return new Set()
+      }
+      return new Set(files.map((f) => toShelfPathKey(f.path)))
+    })
+  }
+
+  const handleClearSelection = (e) => {
+    e.stopPropagation()
+    setSelectedPaths(new Set())
+  }
+
+  const handleCopyBatch = async (targetFiles, kind, e) => {
+    e.stopPropagation()
+    const validTargets = targetFiles.filter((f) => f && f.exists)
+    if (validTargets.length === 0) {
+      showStatus('No available files to copy', 'warn')
+      return
+    }
+
+    const copyApi = window.api?.shelf?.copyFiles
+    if (typeof copyApi !== 'function') {
+      showStatus('Copy unavailable', 'warn')
+      return
+    }
+
+    try {
+      const targetPaths = validTargets.map((f) => f.path)
+      let res = await copyApi(targetPaths)
+      if (!res?.success && res?.code === 'UNREGISTERED') {
+        await hydrateFiles(validTargets)
+        res = await copyApi(targetPaths)
+      }
+
+      if (Array.isArray(res?.missingPaths) && res.missingPaths.length > 0) {
+        markMissingPaths(res.missingPaths)
+      }
+
+      if (res?.success) {
+        const copiedCount = res.count || validTargets.length
+        const missingSkipped = Array.isArray(res?.missingPaths) ? res.missingPaths.length : 0
+        if (batchCopiedTimerRef.current) clearTimeout(batchCopiedTimerRef.current)
+        setBatchCopiedState({ kind, count: copiedCount })
+        batchCopiedTimerRef.current = setTimeout(() => {
+          setBatchCopiedState(null)
+          batchCopiedTimerRef.current = null
+        }, 1600)
+
+        if (missingSkipped > 0) {
+          showStatus(`✓ Copied ${copiedCount} · ${missingSkipped} missing`, 'info', 2400)
+        } else if (kind === 'all') {
+          showStatus('✓ Copied all', 'info', 2000)
+        } else {
+          showStatus(`✓ Copied ${copiedCount}`, 'info', 2000)
+        }
+      } else if (res?.code === 'NOT_FOUND') {
+        if (!res?.missingPaths?.length) {
+          markMissingPaths(targetPaths)
+        }
+        showStatus('Selected files were moved or deleted', 'warn')
+      } else if (res?.code === 'INACCESSIBLE') {
+        showStatus('Files are inaccessible', 'warn')
+      } else {
+        showStatus('Could not copy to clipboard', 'warn')
+      }
+    } catch (err) {
+      console.error('Failed to batch copy files to clipboard:', err)
+      showStatus('Could not copy to clipboard', 'warn')
+    }
+  }
+
+  const handleRemoveSelected = (e) => {
+    e.stopPropagation()
+    if (selectedPaths.size === 0) return
+    const toRemove = new Set(selectedPaths)
+    const count = toRemove.size
+    updateFiles((prev) => prev.filter((f) => !toRemove.has(toShelfPathKey(f.path))))
+    setSelectedPaths(new Set())
+    showStatus(`Removed ${count} · originals kept`, 'info')
+  }
+
   const handleRemoveFile = (id, e) => {
     e.stopPropagation()
     updateFiles((prev) => prev.filter((f) => f.id !== id))
@@ -559,11 +727,18 @@ export default function ShelfModule({
   const handleClearShelf = (e) => {
     e.stopPropagation()
     if (files.length === 0) return
+    setSelectedPaths(new Set())
     updateFiles([])
     showStatus('Shelf cleared · originals kept', 'info')
   }
 
   const missingCount = files.filter((f) => !f.exists).length
+  const validFiles = files.filter((f) => f.exists)
+  const selectedFiles = files.filter((f) => selectedPaths.has(toShelfPathKey(f.path)))
+  const validSelectedFiles = selectedFiles.filter((f) => f.exists)
+  const selectedCount = selectedFiles.length
+  const hasSelection = selectedCount > 0
+  const allSelected = files.length > 0 && selectedCount === files.length
   const effectiveDragOver = isDragOver || Boolean(externalDragOver)
 
   return (
@@ -576,61 +751,183 @@ export default function ShelfModule({
       className="relative w-full h-full flex flex-col justify-between py-0.5 px-1.5 select-none text-[#E5E7EB] pointer-events-auto"
     >
       {/* Top Header Strip */}
-      <div className="w-full h-[18px] flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="w-full h-[20px] flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 min-w-0">
           <span className="text-[9.5px] font-semibold tracking-[0.18em] uppercase text-[#A1A1AA] leading-none shrink-0">
             File Shelf
           </span>
 
-          {files.length > 0 && !statusBanner && (
-            <span
-              data-testid="shelf-count"
-              className="text-[10px] font-medium text-[#9CA3AF] tabular-nums leading-none shrink-0"
-            >
-              {files.length} {files.length === 1 ? 'file' : 'files'}
-              {missingCount > 0 ? ` · ${missingCount} missing` : ''}
-            </span>
-          )}
+          {hasSelection ? (
+            <div className="flex items-center gap-1 min-w-0">
+              <button
+                type="button"
+                data-testid="shelf-select-all-btn"
+                onClick={handleToggleSelectAll}
+                onMouseDown={(e) => e.stopPropagation()}
+                title={allSelected ? 'Deselect all' : 'Select all items'}
+                className="inline-flex items-center gap-1 px-1.5 h-[18px] rounded-md bg-sky-500/15 border border-sky-400/30 text-[9.5px] font-medium text-sky-300 hover:bg-sky-500/25 transition-colors cursor-pointer pointer-events-auto shrink-0"
+              >
+                {allSelected ? (
+                  <Check size={11} strokeWidth={2.5} className="pointer-events-none" />
+                ) : (
+                  <Minus size={11} strokeWidth={2.5} className="pointer-events-none" />
+                )}
+                <span className="tabular-nums">{selectedCount} selected</span>
+              </button>
 
-          {statusBanner && (
-            <span
-              data-testid="shelf-status-banner"
-              className={`text-[9.5px] font-medium px-1.5 py-0.5 rounded-full leading-none truncate ${
-                statusBanner.tone === 'warn'
-                  ? 'bg-amber-500/15 text-amber-300 border border-amber-400/25'
-                  : 'bg-sky-500/15 text-sky-300 border border-sky-400/25'
-              }`}
-            >
-              {statusBanner.text}
-            </span>
+              <button
+                type="button"
+                data-testid="shelf-deselect-btn"
+                onClick={handleClearSelection}
+                onMouseDown={(e) => e.stopPropagation()}
+                title="Clear selection (Esc)"
+                aria-label="Clear selection"
+                className="w-[18px] h-[18px] rounded-md flex items-center justify-center text-[#8E939E] hover:text-[#E5E7EB] hover:bg-white/[0.08] transition-colors cursor-pointer pointer-events-auto shrink-0"
+              >
+                <X size={12} strokeWidth={2} className="pointer-events-none" />
+              </button>
+            </div>
+          ) : (
+            <>
+              {files.length > 0 && !statusBanner && (
+                <span
+                  data-testid="shelf-count"
+                  className="text-[10px] font-medium text-[#9CA3AF] tabular-nums leading-none shrink-0"
+                >
+                  {files.length} {files.length === 1 ? 'item' : 'items'}
+                  {missingCount > 0 ? ` · ${missingCount} missing` : ''}
+                </span>
+              )}
+
+              {statusBanner && (
+                <span
+                  data-testid="shelf-status-banner"
+                  className={`text-[9.5px] font-medium px-1.5 py-0.5 rounded-full leading-none truncate ${
+                    statusBanner.tone === 'warn'
+                      ? 'bg-amber-500/15 text-amber-300 border border-amber-400/25'
+                      : 'bg-sky-500/15 text-sky-300 border border-sky-400/25'
+                  }`}
+                >
+                  {statusBanner.text}
+                </span>
+              )}
+            </>
           )}
         </div>
 
         {files.length > 0 && (
           <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              data-testid="shelf-add-btn"
-              onClick={handleBrowseFiles}
-              onMouseDown={(e) => e.stopPropagation()}
-              disabled={isBusy}
-              title="Browse files to add to shelf"
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium text-[#9CA3AF] hover:text-[#E5E7EB] hover:bg-white/[0.08] disabled:opacity-40 transition-colors cursor-pointer pointer-events-auto"
-            >
-              <Plus className="w-2.5 h-2.5 pointer-events-none" />
-              <span>Add</span>
-            </button>
+            {hasSelection ? (
+              <>
+                <button
+                  type="button"
+                  data-testid="shelf-copy-selected-btn"
+                  disabled={validSelectedFiles.length === 0}
+                  onClick={(e) => handleCopyBatch(selectedFiles, 'selected', e)}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  title={
+                    validSelectedFiles.length > 0
+                      ? `Copy ${validSelectedFiles.length} selected item(s) to clipboard (paste with Ctrl+V)`
+                      : 'Selected items are missing on disk'
+                  }
+                  className={`inline-flex items-center gap-1 px-2 h-[20px] rounded-md text-[10px] font-medium transition-colors cursor-pointer pointer-events-auto disabled:opacity-35 disabled:cursor-not-allowed ${
+                    batchCopiedState?.kind === 'selected'
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                      : 'bg-sky-500/15 text-sky-300 hover:bg-sky-500/25 border border-sky-400/25'
+                  }`}
+                >
+                  {batchCopiedState?.kind === 'selected' ? (
+                    <>
+                      <Check size={12} strokeWidth={2.5} className="pointer-events-none" />
+                      <span>Copied {batchCopiedState.count}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={12} strokeWidth={2} className="pointer-events-none" />
+                      <span>Copy ({validSelectedFiles.length})</span>
+                    </>
+                  )}
+                </button>
 
-            <button
-              type="button"
-              data-testid="shelf-clear-btn"
-              onClick={handleClearShelf}
-              onMouseDown={(e) => e.stopPropagation()}
-              title="Clear shelf list (original files stay on your PC)"
-              className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium text-[#9CA3AF] hover:text-[#E5E7EB] hover:bg-white/[0.08] transition-colors cursor-pointer pointer-events-auto"
-            >
-              Clear shelf
-            </button>
+                <button
+                  type="button"
+                  data-testid="shelf-remove-selected-btn"
+                  onClick={handleRemoveSelected}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  title="Remove selected items from shelf (keeps original files on disk)"
+                  className="inline-flex items-center gap-1 px-2 h-[20px] rounded-md text-[10px] font-medium text-[#D1D5DB] hover:text-rose-300 bg-white/[0.05] hover:bg-rose-500/15 border border-white/[0.08] hover:border-rose-400/30 transition-colors cursor-pointer pointer-events-auto"
+                >
+                  <Trash2 size={12} strokeWidth={2} className="pointer-events-none" />
+                  <span>Remove ({selectedCount})</span>
+                </button>
+              </>
+            ) : (
+              <>
+                {validFiles.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="shelf-copy-all-btn"
+                    onClick={(e) => handleCopyBatch(files, 'all', e)}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    title="Copy all valid shelf files and folders to clipboard (paste with Ctrl+V)"
+                    className={`inline-flex items-center gap-1 px-2 h-[20px] rounded-md text-[10px] font-medium transition-colors cursor-pointer pointer-events-auto ${
+                      batchCopiedState?.kind === 'all'
+                        ? 'text-emerald-300 bg-emerald-500/15'
+                        : 'text-[#9CA3AF] hover:text-sky-300 hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    {batchCopiedState?.kind === 'all' ? (
+                      <>
+                        <Check size={12} strokeWidth={2.5} className="pointer-events-none" />
+                        <span>Copied all</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={12} strokeWidth={2} className="pointer-events-none" />
+                        <span>Copy all</span>
+                      </>
+                    )}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  data-testid="shelf-add-btn"
+                  onClick={handleBrowseFiles}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  disabled={isBusy}
+                  title="Browse files to add to shelf"
+                  className="inline-flex items-center gap-1 px-1.5 h-[20px] rounded-md text-[10px] font-medium text-[#9CA3AF] hover:text-[#E5E7EB] hover:bg-white/[0.08] disabled:opacity-40 transition-colors cursor-pointer pointer-events-auto"
+                >
+                  <Plus size={13} strokeWidth={2} className="pointer-events-none" />
+                  <span>Add</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="shelf-add-folder-btn"
+                  onClick={handleBrowseFolders}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  disabled={isBusy}
+                  title="Browse folders to add to shelf"
+                  aria-label="Add folder to shelf"
+                  className="w-6 h-[20px] rounded-md flex items-center justify-center text-[#9CA3AF] hover:text-[#E5E7EB] hover:bg-white/[0.08] disabled:opacity-40 transition-colors cursor-pointer pointer-events-auto"
+                >
+                  <FolderPlus size={13} strokeWidth={2} className="pointer-events-none" />
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="shelf-clear-btn"
+                  onClick={handleClearShelf}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  title="Clear shelf list (original files stay on your PC)"
+                  className="inline-flex items-center px-1.5 h-[20px] rounded-md text-[10px] font-medium text-[#9CA3AF] hover:text-[#E5E7EB] hover:bg-white/[0.08] transition-colors cursor-pointer pointer-events-auto"
+                >
+                  Clear
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -641,7 +938,7 @@ export default function ShelfModule({
           <div className="w-full h-full flex items-center">
             <div
               data-testid="shelf-empty-state"
-              className={`w-full h-[94px] rounded-2xl border border-dashed px-4 flex items-center justify-between gap-3.5 transition-all duration-200 ${
+              className={`w-full h-[94px] rounded-2xl border border-dashed px-4 flex items-center justify-between gap-3 transition-all duration-200 ${
                 effectiveDragOver
                   ? 'bg-sky-500/[0.09] border-sky-400/65 shadow-[inset_0_0_24px_rgba(56,189,248,0.12)]'
                   : 'bg-white/[0.025] border-white/[0.12] hover:border-white/[0.18]'
@@ -661,23 +958,38 @@ export default function ShelfModule({
                   <div className="text-[10.5px] text-[#9CA3AF] leading-snug mt-0.5 truncate">
                     {effectiveDragOver
                       ? 'Original files remain untouched on disk.'
-                      : 'Drop files from Explorer to keep them within reach.'}
+                      : 'Drop files or folders from Explorer to keep them within reach.'}
                   </div>
                 </div>
               </div>
 
-              <button
-                type="button"
-                data-testid="shelf-browse-btn"
-                onClick={handleBrowseFiles}
-                onMouseDown={(e) => e.stopPropagation()}
-                disabled={isBusy}
-                title="Browse files from your computer"
-                className="h-[30px] px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] hover:border-sky-400/40 text-[#E5E7EB] text-[11px] font-medium flex items-center gap-1.5 shrink-0 transition-all active:scale-95 disabled:opacity-45 cursor-pointer pointer-events-auto"
-              >
-                <FolderOpen className="w-3.5 h-3.5 text-sky-300 pointer-events-none" />
-                <span>Browse</span>
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  data-testid="shelf-browse-btn"
+                  onClick={handleBrowseFiles}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  disabled={isBusy}
+                  title="Browse files from your computer"
+                  className="h-[30px] px-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] hover:border-sky-400/40 text-[#E5E7EB] text-[11px] font-medium flex items-center gap-1.5 shrink-0 transition-colors disabled:opacity-45 cursor-pointer pointer-events-auto"
+                >
+                  <FolderOpen size={14} strokeWidth={2} className="text-sky-300 pointer-events-none" />
+                  <span>Browse</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="shelf-browse-folders-btn"
+                  onClick={handleBrowseFolders}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  disabled={isBusy}
+                  title="Browse folders from your computer"
+                  aria-label="Browse folders"
+                  className="w-[30px] h-[30px] rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.10] hover:border-sky-400/40 text-[#9CA3AF] hover:text-sky-300 flex items-center justify-center shrink-0 transition-colors disabled:opacity-45 cursor-pointer pointer-events-auto"
+                >
+                  <FolderPlus size={14} strokeWidth={2} className="pointer-events-none" />
+                </button>
+              </div>
             </div>
           </div>
         ) : (
@@ -689,6 +1001,7 @@ export default function ShelfModule({
               const { Icon, tileClass, badge } = getFileVisualMeta(file.ext, file.isDirectory)
               const formattedSize = formatFileSize(file.sizeBytes)
               const isMissing = !file.exists
+              const isSelected = selectedPaths.has(toShelfPathKey(file.path))
 
               return (
                 <div
@@ -696,6 +1009,7 @@ export default function ShelfModule({
                   data-testid="shelf-file-item"
                   data-file-path={file.path}
                   data-missing={isMissing ? 'true' : 'false'}
+                  data-selected={isSelected ? 'true' : 'false'}
                   onClick={(e) => handleOpenFile(file, e)}
                   title={
                     isMissing
@@ -705,15 +1019,40 @@ export default function ShelfModule({
                         : `Click to open ${file.name}`
                   }
                   className={`group h-[32px] px-2 rounded-xl border flex items-center justify-between gap-2 transition-colors pointer-events-auto ${
-                    isMissing
-                      ? 'bg-white/[0.02] hover:bg-white/[0.045] border-amber-400/20 cursor-default'
-                      : 'bg-white/[0.035] hover:bg-white/[0.075] border-white/[0.05] hover:border-white/[0.11] cursor-pointer'
+                    isSelected
+                      ? 'bg-sky-400/[0.08] hover:bg-sky-400/[0.12] border-sky-400/35 cursor-pointer'
+                      : isMissing
+                        ? 'bg-white/[0.02] hover:bg-white/[0.045] border-amber-400/20 cursor-default'
+                        : 'bg-white/[0.035] hover:bg-white/[0.075] border-white/[0.05] hover:border-white/[0.11] cursor-pointer'
                   }`}
                 >
-                  {/* Left: Thumbnail or File-Type Icon + Filename */}
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                  {/* Left: Hover/Selection Checkbox + Thumbnail or File-Type Icon + Filename */}
+                  <div className="flex items-center min-w-0 flex-1">
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={isSelected}
+                      aria-label={isSelected ? `Deselect ${file.name}` : `Select ${file.name}`}
+                      data-testid="shelf-row-checkbox"
+                      onClick={(e) => handleToggleSelect(file.path, e)}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      className={`shrink-0 h-4 rounded-[5px] border flex items-center justify-center transition-all duration-150 cursor-pointer pointer-events-auto ${
+                        hasSelection || isSelected
+                          ? 'w-4 mr-1.5 opacity-100'
+                          : 'w-0 mr-0 opacity-0 border-transparent overflow-hidden group-hover:w-4 group-hover:mr-1.5 group-hover:opacity-100 group-hover:border-white/25 focus:w-4 focus:mr-1.5 focus:opacity-100 focus:border-white/25'
+                      } ${
+                        isSelected
+                          ? 'bg-sky-400/25 border-sky-400/75 text-sky-300'
+                          : 'bg-white/[0.04] border-white/25 hover:border-sky-400/60 text-transparent'
+                      }`}
+                    >
+                      {isSelected && (
+                        <Check size={11} strokeWidth={2.5} className="pointer-events-none" />
+                      )}
+                    </button>
+
                     <div
-                      className={`w-[22px] h-[22px] rounded-md shrink-0 flex items-center justify-center overflow-hidden ${
+                      className={`w-[22px] h-[22px] rounded-md shrink-0 mr-2 flex items-center justify-center overflow-hidden ${
                         isMissing
                           ? 'bg-amber-500/15 text-amber-300'
                           : file.thumbnail
@@ -722,7 +1061,7 @@ export default function ShelfModule({
                       }`}
                     >
                       {isMissing ? (
-                        <AlertTriangle className="w-3 h-3 pointer-events-none" />
+                        <AlertTriangle size={13} strokeWidth={2} className="pointer-events-none" />
                       ) : file.thumbnail ? (
                         <img
                           src={file.thumbnail}
@@ -732,7 +1071,7 @@ export default function ShelfModule({
                           className="w-full h-full object-cover pointer-events-none"
                         />
                       ) : (
-                        <Icon className="w-3 h-3 pointer-events-none" />
+                        <Icon size={13} strokeWidth={2} className="pointer-events-none" />
                       )}
                     </div>
 
@@ -781,8 +1120,8 @@ export default function ShelfModule({
                         isMissing
                           ? 'max-w-[24px] opacity-80 group-hover:opacity-100 ml-0.5'
                           : copiedId === file.id
-                            ? 'max-w-[68px] opacity-100 ml-1'
-                            : 'max-w-0 opacity-0 group-hover:max-w-[68px] group-hover:opacity-100 group-hover:ml-1 focus-within:max-w-[68px] focus-within:opacity-100 focus-within:ml-1'
+                            ? 'max-w-[74px] opacity-100 ml-1'
+                            : 'max-w-0 opacity-0 group-hover:max-w-[74px] group-hover:opacity-100 group-hover:ml-1 focus-within:max-w-[74px] focus-within:opacity-100 focus-within:ml-1'
                       }`}
                     >
                       {!isMissing && (
@@ -803,9 +1142,9 @@ export default function ShelfModule({
                           }`}
                         >
                           {copiedId === file.id ? (
-                            <Check className="w-3 h-3 pointer-events-none" />
+                            <Check size={13} strokeWidth={2} className="pointer-events-none" />
                           ) : (
-                            <Copy className="w-3 h-3 pointer-events-none" />
+                            <Copy size={13} strokeWidth={2} className="pointer-events-none" />
                           )}
                         </button>
                       )}
@@ -819,7 +1158,7 @@ export default function ShelfModule({
                           title="Show in Explorer"
                           className="w-5 h-5 shrink-0 rounded-md flex items-center justify-center text-[#9CA3AF] hover:text-sky-300 hover:bg-white/[0.10] transition-colors cursor-pointer pointer-events-auto"
                         >
-                          <FolderSearch className="w-3 h-3 pointer-events-none" />
+                          <FolderSearch size={13} strokeWidth={2} className="pointer-events-none" />
                         </button>
                       )}
 
@@ -831,7 +1170,7 @@ export default function ShelfModule({
                         title="Remove from shelf (keeps original file)"
                         className="w-5 h-5 shrink-0 rounded-md flex items-center justify-center text-[#9CA3AF] hover:text-rose-300 hover:bg-white/[0.10] transition-colors cursor-pointer pointer-events-auto"
                       >
-                        <X className="w-3 h-3 pointer-events-none" />
+                        <X size={13} strokeWidth={2} className="pointer-events-none" />
                       </button>
                     </div>
                   </div>

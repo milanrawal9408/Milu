@@ -122,6 +122,7 @@ contextBridge.exposeInMainWorld('api', {
       }
     },
     pickFiles: () => ipcRenderer.invoke('shelf:pick-files'),
+    pickFolders: () => ipcRenderer.invoke('shelf:pick-folders'),
     inspectFiles: (paths) => ipcRenderer.invoke('shelf:inspect-files', paths),
     openFile: (filePath) => ipcRenderer.invoke('shelf:open-file', filePath),
     revealFile: (filePath) => ipcRenderer.invoke('shelf:reveal-file', filePath),

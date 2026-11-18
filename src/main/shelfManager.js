@@ -155,6 +155,24 @@ export async function pickShelfFiles(win) {
   }
 }
 
+export async function pickShelfFolders(win) {
+  const parentWin = win && !win.isDestroyed() ? win : undefined
+  const result = await dialog.showOpenDialog(parentWin, {
+    title: 'Add folders to Milu Shelf',
+    properties: ['openDirectory', 'multiSelections']
+  })
+
+  if (result.canceled || !Array.isArray(result.filePaths) || result.filePaths.length === 0) {
+    return { canceled: true, files: [] }
+  }
+
+  const inspected = await inspectShelfFiles(result.filePaths)
+  return {
+    canceled: false,
+    files: inspected.files
+  }
+}
+
 export async function openShelfFile(rawPath) {
   const normalized = normalizeValidFilePath(rawPath)
   if (!normalized) {
@@ -320,6 +338,8 @@ export async function copyShelfFiles(rawInput) {
   }
 
   const validPaths = []
+  const missingPaths = []
+  const inaccessiblePaths = []
   const seen = new Set()
 
   for (const rawPath of rawList.slice(0, MAX_INSPECT_BATCH)) {
@@ -339,21 +359,42 @@ export async function copyShelfFiles(rawInput) {
     try {
       const stat = await fs.promises.stat(normalized)
       if (!stat.isFile() && !stat.isDirectory()) {
-        return { success: false, code: 'INACCESSIBLE', error: 'Unsupported item type' }
+        inaccessiblePaths.push(normalized)
+        continue
       }
       await fs.promises.access(normalized, fs.constants.R_OK)
     } catch (err) {
       const errCode = err?.code
       if (errCode === 'ENOENT' || errCode === 'ENOTDIR') {
-        return { success: false, code: 'NOT_FOUND', error: 'File was moved or deleted' }
+        missingPaths.push(normalized)
+      } else {
+        inaccessiblePaths.push(normalized)
       }
-      return { success: false, code: 'INACCESSIBLE', error: 'File is inaccessible' }
+      continue
     }
 
     validPaths.push(normalized)
   }
 
   if (validPaths.length === 0) {
+    if (missingPaths.length > 0) {
+      return {
+        success: false,
+        code: 'NOT_FOUND',
+        error: missingPaths.length === 1 ? 'File was moved or deleted' : 'Selected files were moved or deleted',
+        missingPaths,
+        inaccessiblePaths
+      }
+    }
+    if (inaccessiblePaths.length > 0) {
+      return {
+        success: false,
+        code: 'INACCESSIBLE',
+        error: 'File is inaccessible',
+        missingPaths,
+        inaccessiblePaths
+      }
+    }
     return { success: false, code: 'NOT_FOUND', error: 'No valid files found to copy' }
   }
 
@@ -362,5 +403,10 @@ export async function copyShelfFiles(rawInput) {
     return { success: false, code: 'HELPER_MISSING', error: 'Clipboard helper executable not found' }
   }
 
-  return await invokeClipboardHelper(helperPath, validPaths)
+  const helperRes = await invokeClipboardHelper(helperPath, validPaths)
+  return {
+    ...helperRes,
+    missingPaths,
+    inaccessiblePaths
+  }
 }
