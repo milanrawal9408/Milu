@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import CompanionEyes, { isValidHex } from './components/CompanionEyes.jsx'
 import NotchSilhouette from './components/NotchSilhouette.jsx'
@@ -8,17 +8,22 @@ import PomodoroModule from './components/modules/PomodoroModule.jsx'
 import TodoModule from './components/modules/TodoModule.jsx'
 import WaterModule from './components/modules/WaterModule.jsx'
 import ShelfModule from './components/modules/ShelfModule.jsx'
-import SettingsView from './components/SettingsView.jsx'
+import ClipboardModule from './components/modules/ClipboardModule.jsx'
 import CompactAmbientGlow from './components/CompactAmbientGlow.jsx'
 import CompactNowPlaying from './components/CompactNowPlaying.jsx'
+import CompactClipboardToast from './components/CompactClipboardToast.jsx'
 import GreetingView from './components/GreetingView.jsx'
 import CompactPomodoroCountdown from './components/CompactPomodoroCountdown.jsx'
 import { useStartupGreeting } from './hooks/useStartupGreeting.js'
 import { useMediaSession } from './hooks/useMediaSession.js'
 import { usePomodoroFinalCountdown } from './hooks/usePomodoro.js'
 import { pomodoroService } from './services/pomodoroService.js'
-
-const DEFAULT_EYE_COLOR = '#38bdf8'
+import {
+  DEFAULT_ACCENT_COLOR,
+  DEFAULT_EYE_COLOR,
+  DEFAULT_ENABLED_MODULES,
+  applyAccentCssVars
+} from './config/modulesRegistry.js'
 
 const PANEL_VARIANTS = {
   expanded: {
@@ -79,95 +84,240 @@ function NotchAppearanceGlow({ mode = 'subtle' }) {
     // Option B: Pure Black + Stronger Gradient
     return (
       <div className="absolute inset-0 pointer-events-none transition-opacity duration-300">
-        <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-indigo-950/45 via-purple-950/20 to-transparent" />
-        <div className="absolute inset-x-3 bottom-0 h-[2px] bg-gradient-to-r from-transparent via-cyan-300/85 via-blue-400/90 via-purple-400/85 to-transparent blur-[0.5px]" />
-        <div className="absolute inset-x-6 bottom-0 h-[10px] bg-gradient-to-r from-transparent via-cyan-400/35 via-indigo-500/45 via-purple-500/40 to-transparent blur-md" />
+        <div className="absolute inset-x-0 bottom-0 h-16 bg-[linear-gradient(to_top,rgba(30,27,75,0.45),rgba(59,7,100,0.2)_50%,transparent)]" />
+        <div className="absolute inset-x-3 bottom-0 h-[2px] blur-[0.5px] bg-[linear-gradient(to_right,transparent,rgba(103,232,249,0.85)_28%,rgba(96,165,250,0.9)_50%,rgba(192,132,252,0.85)_72%,transparent)]" />
+        <div className="absolute inset-x-6 bottom-0 h-[10px] blur-md bg-[linear-gradient(to_right,transparent,rgba(34,211,238,0.35)_28%,rgba(99,102,241,0.45)_50%,rgba(168,85,247,0.4)_72%,transparent)]" />
       </div>
     )
   }
 
-  // Option A (Default): Pure Black + Subtle Glow
+  // Option A (Default): Pure Black + Subtle Glow (harmonized with live accent colour)
   return (
     <div className="absolute inset-0 pointer-events-none transition-opacity duration-300">
-      <div className="absolute inset-x-4 bottom-0 h-[1.5px] bg-gradient-to-r from-transparent via-cyan-400/40 via-blue-500/35 to-transparent blur-[0.5px]" />
-      <div className="absolute inset-x-8 bottom-0 h-[5px] bg-gradient-to-r from-transparent via-indigo-500/15 via-purple-500/15 to-transparent blur-sm" />
+      <div
+        className="absolute inset-x-4 bottom-0 h-[1.5px] blur-[0.5px]"
+        style={{
+          background:
+            'linear-gradient(to right, transparent, rgba(var(--milu-accent-rgb, 56, 189, 248), 0.42), rgba(59, 130, 246, 0.32), transparent)'
+        }}
+      />
+      <div
+        className="absolute inset-x-8 bottom-0 h-[5px] blur-sm"
+        style={{
+          background:
+            'linear-gradient(to right, transparent, rgba(var(--milu-accent-rgb, 56, 189, 248), 0.16), rgba(139, 92, 246, 0.14), transparent)'
+        }}
+      />
     </div>
   )
 }
 
+function readInitialAppSettings() {
+  try {
+    const all = window.api?.settings?.getSync?.()
+    if (all && typeof all === 'object') {
+      return all
+    }
+  } catch {}
+  return {}
+}
+
 export default function App() {
-  // Navigation & Module State
-  const [isNavigationOpen, setIsNavigationOpen] = useState(false)
-  const [activeModule, setActiveModule] = useState(() => {
-    try {
-      const saved = localStorage.getItem('milu_active_module')
-      if (saved && MODULES.some((m) => m.id === saved)) return saved
-    } catch { }
-    return 'music'
+  const initialSettingsRef = useRef(null)
+  if (initialSettingsRef.current === null) {
+    initialSettingsRef.current = readInitialAppSettings()
+  }
+  const bootSettings = initialSettingsRef.current
+
+  // Module visibility (persisted in settings.json; guarantees at least 1 enabled module)
+  const [enabledModules, setEnabledModules] = useState(() => {
+    const raw = bootSettings.enabledModules
+    const next = { ...DEFAULT_ENABLED_MODULES }
+    if (raw && typeof raw === 'object') {
+      for (const m of MODULES) {
+        if (typeof raw[m.id] === 'boolean') next[m.id] = raw[m.id]
+      }
+    }
+    if (!MODULES.some((m) => next[m.id])) {
+      next.music = true
+    }
+    return next
   })
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+
+  const visibleModules = useMemo(() => {
+    const filtered = MODULES.filter((m) => enabledModules[m.id] === true)
+    return filtered.length > 0 ? filtered : [MODULES[0]]
+  }, [enabledModules])
+
+  // Navigation & Module State
+  // Defaults to Music if enabled, otherwise the first enabled module
+  const [isNavigationOpen, setIsNavigationOpen] = useState(false)
+  const [activeModule, setActiveModule] = useState(() =>
+    enabledModules.music !== false ? 'music' : visibleModules[0].id
+  )
+  const [isSettingsWindowOpen, setIsSettingsWindowOpen] = useState(false)
   const [direction, setDirection] = useState(1) // 1 for next/right, -1 for prev/left
+  const [moduleResetVersion, setModuleResetVersion] = useState(0)
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('milu_active_module', activeModule)
-      window.api?.settings?.set?.({ key: 'activeModule', value: activeModule })
-    } catch { }
-  }, [activeModule])
-
-  const [isPinned, setIsPinned] = useState(true)
-  const [appearanceMode, setAppearanceMode] = useState('subtle')
+  const [appearanceMode, setAppearanceMode] = useState(() =>
+    bootSettings.appearanceMode === 'gradient' ? 'gradient' : 'subtle'
+  )
+  const [accentColor, setAccentColor] = useState(() =>
+    bootSettings.accentColor && isValidHex(bootSettings.accentColor)
+      ? bootSettings.accentColor
+      : DEFAULT_ACCENT_COLOR
+  )
+  const [hoverToExpand, setHoverToExpand] = useState(() =>
+    typeof bootSettings.hoverToExpand === 'boolean' ? bootSettings.hoverToExpand : true
+  )
+  const [companionEnabled, setCompanionEnabled] = useState(() =>
+    typeof bootSettings.companionEnabled === 'boolean' ? bootSettings.companionEnabled : true
+  )
+  const [companionAnimations, setCompanionAnimations] = useState(() =>
+    typeof bootSettings.companionAnimations === 'boolean' ? bootSettings.companionAnimations : true
+  )
   const [isCompactHovered, setIsCompactHovered] = useState(false)
-  const [appInfo, setAppInfo] = useState({ name: 'Milu', version: '0.1.0', platform: 'win32' })
 
   // Optional Compact Island Aurora Lighting preference (defaults to enabled)
   const [auroraEnabled, setAuroraEnabled] = useState(() => {
+    if (typeof bootSettings.auroraEnabled === 'boolean') return bootSettings.auroraEnabled
     try {
-      const fromSettings = window.api?.settings?.getSync?.('auroraEnabled')
-      if (typeof fromSettings === 'boolean') return fromSettings
       const saved = localStorage.getItem('milu_aurora_enabled')
       if (saved === 'false') return false
       if (saved === 'true') return true
-      return true
-    } catch {
-      return true
-    }
+    } catch {}
+    return true
   })
 
+  // Custom Companion Eye Color State with durable electron settings.json
+  const [eyeColor, setEyeColor] = useState(() =>
+    bootSettings.eyeColor && isValidHex(bootSettings.eyeColor)
+      ? bootSettings.eyeColor
+      : DEFAULT_EYE_COLOR
+  )
+
+  const hoverToExpandRef = useRef(hoverToExpand)
+  hoverToExpandRef.current = hoverToExpand
+
+  // Apply live accent CSS variables whenever accentColor changes
+  useEffect(() => {
+    applyAccentCssVars(accentColor)
+  }, [accentColor])
+
+  // Keep localStorage mirror of aurora & eyeColor synced for modules that read local fallback
   useEffect(() => {
     try {
       localStorage.setItem('milu_aurora_enabled', String(auroraEnabled))
-      window.api?.settings?.set?.({ key: 'auroraEnabled', value: auroraEnabled })
-    } catch (err) {
-      console.error('Failed to save aurora preference to storage:', err)
-    }
+    } catch {}
   }, [auroraEnabled])
 
-  // Custom Companion Eye Color State with durable electron settings.json and fallback
-  const [eyeColor, setEyeColor] = useState(() => {
-    try {
-      // 1. Authoritative durable settings storage via main process settings.json
-      const fromSettings = window.api?.settings?.getSync?.('eyeColor')
-      if (fromSettings && isValidHex(fromSettings)) {
-        return fromSettings
-      }
-      // If no custom colour was set in settings.json, use the intended default cyan colour
-      return DEFAULT_EYE_COLOR
-    } catch {
-      return DEFAULT_EYE_COLOR
-    }
-  })
-  const [hexInput, setHexInput] = useState(eyeColor)
-
   useEffect(() => {
-    setHexInput(eyeColor)
     try {
       localStorage.setItem('milu_companion_eye_color', eyeColor)
-      window.api?.settings?.set?.({ key: 'eyeColor', value: eyeColor })
-    } catch (err) {
-      console.error('Failed to save eye color to storage:', err)
-    }
+    } catch {}
   }, [eyeColor])
+
+  // If the currently active module becomes disabled in Settings, switch to nearest enabled module
+  useEffect(() => {
+    const isStillEnabled = visibleModules.some((m) => m.id === activeModule)
+    if (!isStillEnabled) {
+      const oldIndex = MODULES.findIndex((m) => m.id === activeModule)
+      let nearest = visibleModules[0]
+      let bestDist = Infinity
+      for (const candidate of visibleModules) {
+        const cIdx = MODULES.findIndex((m) => m.id === candidate.id)
+        const dist = Math.abs(cIdx - (oldIndex >= 0 ? oldIndex : 0))
+        if (dist < bestDist) {
+          bestDist = dist
+          nearest = candidate
+        }
+      }
+      setActiveModule(nearest.id)
+    }
+  }, [visibleModules, activeModule])
+
+  // Live cross-window sync from Settings window via main-process broadcasts
+  useEffect(() => {
+    const applyIncoming = (next) => {
+      if (!next || typeof next !== 'object') return
+      if (next.appearanceMode === 'subtle' || next.appearanceMode === 'gradient') {
+        setAppearanceMode(next.appearanceMode)
+      }
+      if (next.accentColor && isValidHex(next.accentColor)) {
+        setAccentColor(next.accentColor)
+      }
+      if (next.eyeColor && isValidHex(next.eyeColor)) {
+        setEyeColor(next.eyeColor)
+      }
+      if (typeof next.auroraEnabled === 'boolean') {
+        setAuroraEnabled(next.auroraEnabled)
+      }
+      if (typeof next.hoverToExpand === 'boolean') {
+        setHoverToExpand(next.hoverToExpand)
+      }
+      if (typeof next.companionEnabled === 'boolean') {
+        setCompanionEnabled(next.companionEnabled)
+      }
+      if (typeof next.companionAnimations === 'boolean') {
+        setCompanionAnimations(next.companionAnimations)
+      }
+      if (next.enabledModules && typeof next.enabledModules === 'object') {
+        setEnabledModules((prev) => ({ ...prev, ...next.enabledModules }))
+      }
+      // Sync Pomodoro notification/sound toggles in real time
+      const pomoPatch = {}
+      if (typeof next.pomodoroNotifications === 'boolean') {
+        pomoPatch.notificationsEnabled = next.pomodoroNotifications
+      }
+      if (typeof next.pomodoroSound === 'boolean') {
+        pomoPatch.soundEnabled = next.pomodoroSound
+      }
+      if (Object.keys(pomoPatch).length > 0) {
+        try {
+          const cur = pomodoroService.getSnapshot().settings
+          if (
+            (pomoPatch.notificationsEnabled !== undefined &&
+              cur.notificationsEnabled !== pomoPatch.notificationsEnabled) ||
+            (pomoPatch.soundEnabled !== undefined && cur.soundEnabled !== pomoPatch.soundEnabled)
+          ) {
+            pomodoroService.updateSettings(pomoPatch)
+          }
+        } catch {}
+      }
+    }
+
+    const unsubChanged = window.api?.settings?.onChanged?.(applyIncoming)
+    const unsubWinState = window.api?.settings?.onWindowStateChange?.((st) => {
+      setIsSettingsWindowOpen(Boolean(st?.isOpen))
+    })
+    const unsubDataClear = window.api?.settings?.onModuleDataCleared?.(({ moduleId } = {}) => {
+      try {
+        if (moduleId === 'todo') {
+          localStorage.removeItem('milu_todos')
+        } else if (moduleId === 'water') {
+          localStorage.removeItem('milu_water_state')
+          localStorage.removeItem('milu_water_count')
+        } else if (moduleId === 'shelf') {
+          localStorage.removeItem('milu_shelf_files')
+        } else if (moduleId === 'pomodoro') {
+          localStorage.removeItem('milu_pomodoro_completed')
+          localStorage.removeItem('milu_pomodoro_state')
+          pomodoroService.reset()
+        }
+      } catch {}
+      setModuleResetVersion((v) => v + 1)
+    })
+
+    window.api?.settings?.isWindowOpen?.().then((open) => {
+      setIsSettingsWindowOpen(Boolean(open))
+    }).catch(() => {})
+
+    return () => {
+      unsubChanged?.()
+      unsubWinState?.()
+      unsubDataClear?.()
+    }
+  }, [])
 
   // Interaction Coordinator State Machine: 'IDLE' | 'DWELLING' | 'EXPANDED' | 'LEAVING'
   const interactionStateRef = useRef('IDLE')
@@ -191,6 +341,22 @@ export default function App() {
     window.api?.island?.setIgnoreMouseEvents?.(ignore)
   }
 
+  const CLIPBOARD_TOAST_DURATION_MS = 2500
+  const [clipboardToast, setClipboardToast] = useState(null)
+  const clipboardToastTimerRef = useRef(null)
+  const clipboardToastSeqRef = useRef(0)
+  const isClipboardEnabled = enabledModules.clipboard === true
+  const isClipboardEnabledRef = useRef(isClipboardEnabled)
+  isClipboardEnabledRef.current = isClipboardEnabled
+
+  const clearClipboardToast = () => {
+    if (clipboardToastTimerRef.current) {
+      clearTimeout(clipboardToastTimerRef.current)
+      clipboardToastTimerRef.current = null
+    }
+    setClipboardToast(null)
+  }
+
   // Unified navigation open & close actions with synchronous ref and native IPC synchronization
   const openNavigation = () => {
     if (openTimeoutRef.current) {
@@ -201,6 +367,7 @@ export default function App() {
       clearTimeout(leaveTimeoutRef.current)
       leaveTimeoutRef.current = null
     }
+    clearClipboardToast()
     interactionStateRef.current = 'EXPANDED'
     isNavigationOpenRef.current = true
     setIsNavigationOpen(true)
@@ -220,7 +387,6 @@ export default function App() {
     interactionStateRef.current = 'IDLE'
     isNavigationOpenRef.current = false
     setIsNavigationOpen(false)
-    setIsSettingsOpen(false)
     updateIgnoreMouseEvents(true)
     window.api?.island?.setExpanded?.(false)
   }
@@ -243,10 +409,12 @@ export default function App() {
     isGreetingActiveRef.current = isGreetingActive
   }, [isGreetingActive])
 
-  // Compact Island Dimensions
+  // Compact & Expanded Island Dimensions
   const COMPACT_WIDTH = 242
   const NOW_PLAYING_WIDTH = 266.2 // Exactly +10% width expansion for Now Playing
   const GREETING_WIDTH = 300 // Smooth horizontal widening to accommodate greeting text comfortably
+  const EXPANDED_WIDTH = 462
+  const EXPANDED_HEIGHT = 200 // +10% expanded height increase (182px * 1.10 = 200.2px -> 200px)
 
   // Windows GSMTC Media Session Integration
   const {
@@ -262,6 +430,46 @@ export default function App() {
   // emits boolean so App.jsx NEVER re-renders every second while Pomodoro is running)
   const isPomodoroFinalCountdown = usePomodoroFinalCountdown()
 
+  // Subscribe to dedicated main-process external copy notifications for compact island toast
+  useEffect(() => {
+    const unsubCopied = window.api?.clipboard?.onItemCopied?.((payload) => {
+      if (!payload || !isClipboardEnabledRef.current) return
+      // Only show when island is in compact/idle state (never linger if expanded)
+      if (isNavigationOpenRef.current) return
+
+      if (clipboardToastTimerRef.current) {
+        clearTimeout(clipboardToastTimerRef.current)
+        clipboardToastTimerRef.current = null
+      }
+
+      clipboardToastSeqRef.current += 1
+      setClipboardToast({
+        ...payload,
+        seq: clipboardToastSeqRef.current
+      })
+
+      clipboardToastTimerRef.current = setTimeout(() => {
+        clipboardToastTimerRef.current = null
+        setClipboardToast(null)
+      }, CLIPBOARD_TOAST_DURATION_MS)
+    })
+
+    return () => {
+      unsubCopied?.()
+      if (clipboardToastTimerRef.current) {
+        clearTimeout(clipboardToastTimerRef.current)
+        clipboardToastTimerRef.current = null
+      }
+    }
+  }, [])
+
+  // Dismiss any active compact clipboard toast when expanding the island or disabling Clipboard
+  useEffect(() => {
+    if (isNavigationOpen || !isClipboardEnabled) {
+      clearClipboardToast()
+    }
+  }, [isNavigationOpen, isClipboardEnabled])
+
   // Compact Pomodoro final 10-second countdown triggers ONLY when:
   // - Island is not expanded (!isNavigationOpen)
   // - Startup greeting has finished (!isGreetingActive && hasGreetingCompleted)
@@ -272,6 +480,15 @@ export default function App() {
     !isGreetingActive &&
     hasGreetingCompleted &&
     isPomodoroFinalCountdown
+
+  // Transient compact Clipboard "Copied" toast (priority 2: below Pomodoro final-10s, above Music Now Playing)
+  const showCompactClipboardToast =
+    !isNavigationOpen &&
+    !isGreetingActive &&
+    hasGreetingCompleted &&
+    isClipboardEnabled &&
+    !showCompactPomodoro &&
+    clipboardToast !== null
 
   // Now Playing in compact island shows ONLY when:
   // - A media session exists (hasMedia)
@@ -301,8 +518,12 @@ export default function App() {
     window.__MILU_IS_OPEN = isNavigationOpen
     window.__MILU_ACTIVE_MODULE = activeModule
     window.__MILU_SET_MODULE = setActiveModule
-    window.__MILU_SET_SETTINGS = setIsSettingsOpen
-    window.__MILU_IS_SETTINGS = isSettingsOpen
+    window.__MILU_IS_SETTINGS = isSettingsWindowOpen
+    window.__MILU_VISIBLE_MODULES = visibleModules.map((m) => m.id)
+    window.__MILU_APPEARANCE_MODE = appearanceMode
+    window.__MILU_ACCENT_COLOR = accentColor
+    window.__MILU_HOVER_TO_EXPAND = hoverToExpand
+    window.__MILU_COMPANION_ENABLED = companionEnabled
     window.__MILU_SET_AURORA = setAuroraEnabled
     window.__MILU_AURORA_ENABLED = auroraEnabled
     window.__MILU_SET_EYE_COLOR = setEyeColor
@@ -312,6 +533,8 @@ export default function App() {
     window.__MILU_IS_MUTED = isMuted
     window.__MILU_SHOW_COMPACT_NOW_PLAYING = showCompactNowPlaying
     window.__MILU_SHOW_COMPACT_POMODORO = showCompactPomodoro
+    window.__MILU_SHOW_COMPACT_CLIPBOARD_TOAST = showCompactClipboardToast
+    window.__MILU_CLIPBOARD_TOAST = clipboardToast
     window.__MILU_GET_POMODORO_SNAPSHOT = () => pomodoroService.getSnapshot()
     window.__MILU_POMODORO_REMAINING = pomodoroService.getSnapshot().remainingSeconds
     window.__MILU_POMODORO_STATUS = pomodoroService.getSnapshot().status
@@ -323,7 +546,12 @@ export default function App() {
   }, [
     isNavigationOpen,
     activeModule,
-    isSettingsOpen,
+    isSettingsWindowOpen,
+    visibleModules,
+    appearanceMode,
+    accentColor,
+    hoverToExpand,
+    companionEnabled,
     auroraEnabled,
     eyeColor,
     hasMedia,
@@ -331,6 +559,8 @@ export default function App() {
     isMuted,
     showCompactNowPlaying,
     showCompactPomodoro,
+    showCompactClipboardToast,
+    clipboardToast,
     compactIslandWidth,
     isGreetingWider,
     showGreetingText,
@@ -382,17 +612,8 @@ export default function App() {
     return () => clearTimeout(startupTimer)
   }, [])
 
-  // Initialize app info and pin status
+  // Cleanup timers on unmount
   useEffect(() => {
-    if (window.api?.isPinned) {
-      window.api.isPinned().then(setIsPinned).catch(console.error)
-    }
-    if (window.api?.getInfo) {
-      window.api.getInfo().then((info) => {
-        if (info) setAppInfo(info)
-      }).catch(console.error)
-    }
-
     return () => {
       if (openTimeoutRef.current) clearTimeout(openTimeoutRef.current)
       if (leaveTimeoutRef.current) clearTimeout(leaveTimeoutRef.current)
@@ -417,7 +638,7 @@ export default function App() {
     const cx = window.innerWidth / 2
     const cy = clientY
     const dx = Math.abs(clientX - cx)
-    return cy >= 0 && cy <= 225 && dx <= 265
+    return cy >= 0 && cy <= EXPANDED_HEIGHT + 43 && dx <= 265
   }
 
   const checkHitTest = (clientX, clientY) => {
@@ -463,9 +684,12 @@ export default function App() {
         return
       }
 
-      // If idle, cursor entered compact notch: require intentional dwell
+      // If idle, cursor entered compact notch: enable click input, and auto-expand after dwell if hoverToExpand is enabled
       if (interactionStateRef.current === 'IDLE' && insideCompact) {
         updateIgnoreMouseEvents(false)
+        if (!hoverToExpandRef.current) {
+          return
+        }
         interactionStateRef.current = 'DWELLING'
         if (openTimeoutRef.current) clearTimeout(openTimeoutRef.current)
         openTimeoutRef.current = setTimeout(() => {
@@ -588,33 +812,35 @@ export default function App() {
     }
   }
 
-  // Module Navigation Handlers
+  // Module Navigation Handlers (strictly scoped to enabled visibleModules)
   const handleSelectModule = (modId) => {
-    const currentIdx = MODULES.findIndex((m) => m.id === activeModule)
-    const targetIdx = MODULES.findIndex((m) => m.id === modId)
+    const currentIdx = visibleModules.findIndex((m) => m.id === activeModule)
+    const targetIdx = visibleModules.findIndex((m) => m.id === modId)
+    if (targetIdx === -1) return
     setDirection(targetIdx >= currentIdx ? 1 : -1)
     setActiveModule(modId)
-    setIsSettingsOpen(false)
   }
 
   const handlePrevModule = () => {
-    const currentIdx = MODULES.findIndex((m) => m.id === activeModule)
-    const prevIdx = (currentIdx - 1 + MODULES.length) % MODULES.length
+    if (visibleModules.length <= 1) return
+    const currentIdx = visibleModules.findIndex((m) => m.id === activeModule)
+    const safeIdx = currentIdx >= 0 ? currentIdx : 0
+    const prevIdx = (safeIdx - 1 + visibleModules.length) % visibleModules.length
     setDirection(-1)
-    setActiveModule(MODULES[prevIdx].id)
-    setIsSettingsOpen(false)
+    setActiveModule(visibleModules[prevIdx].id)
   }
 
   const handleNextModule = () => {
-    const currentIdx = MODULES.findIndex((m) => m.id === activeModule)
-    const nextIdx = (currentIdx + 1) % MODULES.length
+    if (visibleModules.length <= 1) return
+    const currentIdx = visibleModules.findIndex((m) => m.id === activeModule)
+    const safeIdx = currentIdx >= 0 ? currentIdx : 0
+    const nextIdx = (safeIdx + 1) % visibleModules.length
     setDirection(1)
-    setActiveModule(MODULES[nextIdx].id)
-    setIsSettingsOpen(false)
+    setActiveModule(visibleModules[nextIdx].id)
   }
 
-  const handleToggleSettings = () => {
-    setIsSettingsOpen((prev) => !prev)
+  const handleOpenSettingsWindow = () => {
+    window.api?.settings?.openWindow?.()
   }
 
   // Keyboard navigation when expanded (Left/Right arrows to switch modules)
@@ -634,72 +860,10 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [activeModule])
-
-  // HEX Input handler
-  const handleHexInputChange = (e) => {
-    const val = e.target.value
-    setHexInput(val)
-    if (isValidHex(val)) {
-      const formatted = val.startsWith('#') ? val : `#${val}`
-      setEyeColor(formatted)
-    }
-  }
-
-  const handleResetEyeColor = () => {
-    setEyeColor(DEFAULT_EYE_COLOR)
-    setHexInput(DEFAULT_EYE_COLOR)
-    try {
-      localStorage.setItem('milu_companion_eye_color', DEFAULT_EYE_COLOR)
-      window.api?.settings?.set?.({ key: 'eyeColor', value: DEFAULT_EYE_COLOR })
-    } catch (err) {
-      console.error('Failed to reset eye color in storage:', err)
-    }
-  }
-
-  // Window control actions
-  const handleTogglePin = async (e) => {
-    e?.stopPropagation()
-    if (window.api?.togglePin) {
-      const pinned = await window.api.togglePin()
-      setIsPinned(pinned)
-    }
-  }
-
-  const handleMinimize = (e) => {
-    e?.stopPropagation()
-    window.api?.minimize?.()
-  }
-
-  const handleClose = (e) => {
-    e?.stopPropagation()
-    window.api?.close?.()
-  }
+  }, [activeModule, visibleModules])
 
   // Render current active module component
   const renderModuleContent = () => {
-    if (isSettingsOpen) {
-      return (
-        <SettingsView
-          eyeColor={eyeColor}
-          setEyeColor={setEyeColor}
-          hexInput={hexInput}
-          handleHexInputChange={handleHexInputChange}
-          handleResetEyeColor={handleResetEyeColor}
-          appearanceMode={appearanceMode}
-          setAppearanceMode={setAppearanceMode}
-          auroraEnabled={auroraEnabled}
-          setAuroraEnabled={setAuroraEnabled}
-          isPinned={isPinned}
-          handleTogglePin={handleTogglePin}
-          handleMinimize={handleMinimize}
-          handleClose={handleClose}
-          onCloseSettings={() => setIsSettingsOpen(false)}
-          appInfo={appInfo}
-        />
-      )
-    }
-
     switch (activeModule) {
       case 'music':
         return <MusicModule eyeColor={eyeColor} />
@@ -711,6 +875,8 @@ export default function App() {
         return <WaterModule />
       case 'shelf':
         return <ShelfModule />
+      case 'clipboard':
+        return <ClipboardModule />
       default:
         return <MusicModule eyeColor={eyeColor} />
     }
@@ -801,6 +967,23 @@ export default function App() {
                   isHovered={isCompactHovered && !isNavigationOpen}
                 />
               </motion.div>
+            ) : showCompactClipboardToast ? (
+              <motion.div
+                key="compact-clipboard-toast"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="w-full h-full flex items-center justify-center"
+              >
+                <CompactClipboardToast
+                  eyeColor={eyeColor}
+                  isHovered={isCompactHovered && !isNavigationOpen}
+                  companionEnabled={companionEnabled}
+                  isPaused={!companionAnimations}
+                  item={clipboardToast}
+                />
+              </motion.div>
             ) : showCompactNowPlaying ? (
               <motion.div
                 key="compact-now-playing"
@@ -827,13 +1010,21 @@ export default function App() {
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                 className="w-full h-full flex items-center justify-center"
               >
-                <CompanionEyes
-                  isAwake={true}
-                  color={eyeColor}
-                  isHovered={isCompactHovered && !isNavigationOpen}
-                  isPaused={isNavigationOpen && !isGreetingActive}
-                  isWaving={isWaving}
-                />
+                {companionEnabled ? (
+                  <CompanionEyes
+                    isAwake={true}
+                    color={eyeColor}
+                    isHovered={isCompactHovered && !isNavigationOpen}
+                    isPaused={!companionAnimations || (isNavigationOpen && !isGreetingActive)}
+                    isWaving={isWaving}
+                  />
+                ) : (
+                  <div
+                    data-testid="compact-minimal-idle"
+                    className="w-7 h-[3px] rounded-full opacity-45"
+                    style={{ backgroundColor: 'var(--milu-accent, #38bdf8)' }}
+                  />
+                )}
               </motion.div>
             )}
           </AnimatePresence>
@@ -855,18 +1046,21 @@ export default function App() {
         variants={PANEL_VARIANTS}
         initial="collapsed"
         animate={isNavigationOpen ? 'expanded' : 'collapsed'}
+        data-testid="expanded-island-panel"
         style={{
+          width: EXPANDED_WIDTH,
+          height: EXPANDED_HEIGHT,
           pointerEvents: isNavigationOpen ? 'auto' : 'none',
           visibility: isNavigationOpen ? 'visible' : undefined
         }}
-        className={`absolute top-0 left-0 right-0 mx-auto w-[462px] h-[182px] cursor-default select-none ${isNavigationOpen ? 'z-30 pointer-events-auto' : 'z-20 pointer-events-none'
+        className={`absolute top-0 left-0 right-0 mx-auto w-[462px] h-[200px] cursor-default select-none ${isNavigationOpen ? 'z-30 pointer-events-auto' : 'z-20 pointer-events-none'
           }`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Continuous Screen-Attached Notch Silhouette for Expanded 462px Panel */}
+        {/* Continuous Screen-Attached Notch Silhouette for Expanded 462x200px Panel */}
         <NotchSilhouette
-          width={462}
-          height={182}
+          width={EXPANDED_WIDTH}
+          height={EXPANDED_HEIGHT}
           earRadius={15.4}
           bottomRadius={28.6}
           topBleed={2}
@@ -882,7 +1076,7 @@ export default function App() {
             <div className="flex-1 min-h-0 w-full px-3 relative z-10 flex flex-col overflow-hidden pointer-events-auto">
               <AnimatePresence initial={false} custom={direction}>
                 <motion.div
-                  key={isSettingsOpen ? 'settings' : activeModule}
+                  key={`${activeModule}-${moduleResetVersion}`}
                   custom={direction}
                   variants={MODULE_VARIANTS}
                   initial="enter"
@@ -899,11 +1093,12 @@ export default function App() {
             <div className="shrink-0 w-full z-20 pointer-events-auto">
               <IslandNavBar
                 activeModule={activeModule}
+                visibleModules={visibleModules}
                 onSelectModule={handleSelectModule}
                 onPrevModule={handlePrevModule}
                 onNextModule={handleNextModule}
-                isSettingsOpen={isSettingsOpen}
-                onToggleSettings={handleToggleSettings}
+                isSettingsOpen={isSettingsWindowOpen}
+                onToggleSettings={handleOpenSettingsWindow}
               />
             </div>
           </div>

@@ -50,6 +50,62 @@ body,
   background: rgba(255, 255, 255, 0.25);
 }
 
+/* Minimal hover-reveal scrollbar scoped to Tasks list */
+.milu-tasks-scroll::-webkit-scrollbar {
+  width: 3px;
+}
+
+.milu-tasks-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.milu-tasks-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999px;
+}
+
+.milu-tasks-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.milu-tasks-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* Minimal hover-reveal scrollbar scoped to Quick File Shelf */
+.milu-shelf-scroll::-webkit-scrollbar {
+  width: 3px;
+}
+
+.milu-shelf-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.milu-shelf-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999px;
+}
+
+.milu-shelf-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.milu-shelf-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* Hidden scrollbar scoped to Universal Clipboard horizontal Smart-Tile Deck */
+.milu-clipboard-deck-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.milu-clipboard-deck-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 /* =========================================================================
    MILU LIVING COMPANION & AMBIENT AURORA ANIMATIONS
    Strictly GPU-composited transforms & opacity (zero layout shifts / zero JS loop)
@@ -266,6 +322,39 @@ body,
   }
 }
 
+/* =========================================================================
+   MILU WATER TRACKER — LIGHTWEIGHT LIQUID WAVE ANIMATIONS
+   GPU-composited translate3d only; pauses automatically under reduced motion
+   ========================================================================= */
+
+@keyframes milu-water-wave-front {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-76px, 0, 0);
+  }
+}
+
+@keyframes milu-water-wave-back {
+  0% {
+    transform: translate3d(-76px, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.milu-water-wave-front {
+  animation: milu-water-wave-front 4.4s linear infinite;
+  will-change: transform;
+}
+
+.milu-water-wave-back {
+  animation: milu-water-wave-back 6.8s linear infinite;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .milu-eye-blink,
   .milu-eye-gaze,
@@ -273,7 +362,9 @@ body,
   .milu-liquid-field-base,
   .milu-liquid-light-left,
   .milu-liquid-light-center,
-  .milu-liquid-light-right {
+  .milu-liquid-light-right,
+  .milu-water-wave-front,
+  .milu-water-wave-back {
     animation: none !important;
   }
 }

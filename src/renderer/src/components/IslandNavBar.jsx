@@ -8,6 +8,7 @@ import {
   CheckSquare,
   Droplets,
   FolderDown,
+  ClipboardList,
   Settings
 } from 'lucide-react'
 
@@ -16,78 +17,115 @@ export const MODULES = [
   { id: 'pomodoro', label: 'Pomodoro', icon: Timer },
   { id: 'todo', label: 'Tasks', icon: CheckSquare },
   { id: 'water', label: 'Water', icon: Droplets },
-  { id: 'shelf', label: 'Shelf', icon: FolderDown }
+  { id: 'shelf', label: 'Shelf', icon: FolderDown },
+  { id: 'clipboard', label: 'Clipboard', icon: ClipboardList }
 ]
 
 export default function IslandNavBar({
   activeModule,
+  visibleModules = MODULES,
   onSelectModule,
   onPrevModule,
   onNextModule,
   isSettingsOpen,
   onToggleSettings
 }) {
+  const navModules = Array.isArray(visibleModules) && visibleModules.length > 0 ? visibleModules : MODULES
+  const hasMultipleModules = navModules.length > 1
+
   return (
     <nav
       aria-label="Island Module Navigation"
-      className="w-full h-8 px-3 flex items-center justify-between border-t border-white/[0.08] bg-black/80 backdrop-blur-md rounded-b-[29px] relative z-20 select-none"
+      data-testid="island-navbar"
+      className="w-full h-8 px-5 grid grid-cols-[1fr_auto_1fr] items-center border-t border-white/[0.07] bg-black/85 backdrop-blur-md rounded-b-[29px] relative z-20 select-none"
     >
-      {/* Navigation Controls: Chevron Prev + Module Icons + Chevron Next */}
-      <div className="flex items-center gap-0.5">
-        {/* Previous Module Chevron */}
+      {/* Left Spacer Column: mirrors right column so center navigation stays mathematically centered */}
+      <div aria-hidden="true" />
+
+      {/* Center Column: Independently Centered Main Navigation */}
+      <div
+        data-testid="navbar-main-group"
+        className="justify-self-center flex items-center gap-1.5"
+      >
+        {/* Previous Module Chevron (subtly less prominent than module icons) */}
         <button
           type="button"
+          data-testid="navbar-prev-btn"
+          disabled={!hasMultipleModules}
           onClick={(e) => {
             e.stopPropagation()
             onPrevModule()
           }}
+          onMouseDown={(e) => e.stopPropagation()}
           title="Previous module (Left arrow)"
-          className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors pointer-events-auto cursor-pointer"
+          aria-label="Previous module"
+          className="w-7 h-[26px] rounded-xl flex items-center justify-center text-[#7C828E] hover:text-[#D4D8E0] hover:bg-white/[0.06] disabled:opacity-35 disabled:hover:bg-transparent disabled:cursor-default active:scale-95 transition-all duration-150 pointer-events-auto cursor-pointer"
         >
-          <ChevronLeft className="w-3.5 h-3.5" />
+          <ChevronLeft className="w-3.5 h-3.5 stroke-[1.75] pointer-events-none" />
         </button>
 
-        {/* Module Icon Buttons with animated active pill indicator */}
-        <div className="flex items-center gap-1 px-1">
-          {MODULES.map((mod) => {
+        {/* Module Icon Buttons with integrated floating dock active state */}
+        <div
+          data-testid="navbar-modules-group"
+          className="flex items-center gap-1.5"
+        >
+          {navModules.map((mod) => {
             const Icon = mod.icon
             const isActive = !isSettingsOpen && activeModule === mod.id
 
             return (
-              <button
+              <motion.button
                 key={mod.id}
                 type="button"
+                data-testid={`navbar-module-${mod.id}`}
+                data-active={isActive ? 'true' : 'false'}
+                whileTap={{ scale: 0.94 }}
                 onClick={(e) => {
                   e.stopPropagation()
                   onSelectModule(mod.id)
                 }}
+                onMouseDown={(e) => e.stopPropagation()}
                 title={mod.label}
                 aria-label={mod.label}
-                aria-selected={isActive}
-                className="relative px-2 py-1 rounded-md text-xs font-medium transition-colors flex items-center justify-center group cursor-pointer pointer-events-auto"
+                aria-current={isActive ? 'page' : undefined}
+                className={`relative w-9 h-[26px] rounded-xl flex items-center justify-center transition-colors duration-150 group cursor-pointer pointer-events-auto ${
+                  isActive ? '' : 'hover:bg-white/[0.06]'
+                }`}
               >
-                {/* Active Indicator Pill */}
+                {/* Soft, borderless translucent dock indicator */}
                 {isActive && (
                   <motion.div
                     layoutId="active-module-pill"
                     transition={{
                       type: 'spring',
-                      stiffness: 450,
-                      damping: 32
+                      stiffness: 460,
+                      damping: 34
                     }}
-                    className="absolute inset-0 bg-white/15 rounded-md border border-white/20 shadow-sm pointer-events-none"
-                  />
+                    style={{ backgroundColor: 'rgba(var(--milu-accent-rgb, 56, 189, 248), 0.11)' }}
+                    className="absolute inset-0 rounded-xl pointer-events-none flex items-end justify-center pb-[1.5px]"
+                  >
+                    <span
+                      style={{ backgroundColor: 'rgba(var(--milu-accent-rgb, 56, 189, 248), 0.78)' }}
+                      className="w-3 h-[1.5px] rounded-full"
+                    />
+                  </motion.div>
                 )}
 
                 {/* Module Icon */}
                 <Icon
-                  className={`w-3.5 h-3.5 relative z-10 transition-colors ${
+                  style={
                     isActive
-                      ? 'text-cyan-300 drop-shadow-[0_0_6px_rgba(56,189,248,0.6)]'
-                      : 'text-slate-400 group-hover:text-slate-200'
+                      ? {
+                          color: 'var(--milu-accent, #7dd3fc)',
+                          filter: 'drop-shadow(0 0 4px rgba(var(--milu-accent-rgb, 56, 189, 248), 0.28))'
+                        }
+                      : undefined
+                  }
+                  className={`w-4 h-4 stroke-[1.85] relative z-10 pointer-events-none transition-colors duration-150 ${
+                    isActive ? '' : 'text-[#B0B5BF] group-hover:text-[#E5E7EB]'
                   }`}
                 />
-              </button>
+              </motion.button>
             )
           })}
         </div>
@@ -95,36 +133,62 @@ export default function IslandNavBar({
         {/* Next Module Chevron */}
         <button
           type="button"
+          data-testid="navbar-next-btn"
+          disabled={!hasMultipleModules}
           onClick={(e) => {
             e.stopPropagation()
             onNextModule()
           }}
+          onMouseDown={(e) => e.stopPropagation()}
           title="Next module (Right arrow)"
-          className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors pointer-events-auto cursor-pointer"
+          aria-label="Next module"
+          className="w-7 h-[26px] rounded-xl flex items-center justify-center text-[#7C828E] hover:text-[#D4D8E0] hover:bg-white/[0.06] disabled:opacity-35 disabled:hover:bg-transparent disabled:cursor-default active:scale-95 transition-all duration-150 pointer-events-auto cursor-pointer"
         >
-          <ChevronRight className="w-3.5 h-3.5" />
+          <ChevronRight className="w-3.5 h-3.5 stroke-[1.75] pointer-events-none" />
         </button>
       </div>
 
-      {/* Right Side: Divider + Settings Trigger */}
-      <div className="flex items-center gap-1.5">
-        <div className="w-[1px] h-3.5 bg-white/10" />
+      {/* Right Column: Subtle Divider + Settings Trigger (does not shift centered navigation) */}
+      <div
+        data-testid="navbar-settings-group"
+        className="justify-self-end flex items-center gap-2.5"
+      >
+        <div
+          aria-hidden="true"
+          className="w-[1px] h-3.5 bg-white/[0.09] shrink-0"
+        />
 
-        <button
+        <motion.button
           type="button"
+          data-testid="navbar-settings-btn"
+          data-active={isSettingsOpen ? 'true' : 'false'}
+          whileTap={{ scale: 0.94 }}
           onClick={(e) => {
             e.stopPropagation()
             onToggleSettings()
           }}
-          title={isSettingsOpen ? 'Back to modules' : 'Settings & Customization'}
-          className={`relative p-1.5 rounded-md transition-colors pointer-events-auto cursor-pointer ${
+          onMouseDown={(e) => e.stopPropagation()}
+          title={isSettingsOpen ? 'Focus Milu Settings' : 'Open Milu Settings'}
+          aria-label="Settings"
+          aria-pressed={isSettingsOpen}
+          style={
             isSettingsOpen
-              ? 'bg-indigo-500/30 text-indigo-300 border border-indigo-500/40 shadow-sm'
-              : 'text-slate-400 hover:text-white hover:bg-white/10'
+              ? {
+                  backgroundColor: 'rgba(var(--milu-accent-rgb, 56, 189, 248), 0.11)',
+                  color: 'var(--milu-accent, #7dd3fc)'
+                }
+              : undefined
+          }
+          className={`relative w-8 h-[26px] rounded-xl flex items-center justify-center transition-colors duration-150 pointer-events-auto cursor-pointer ${
+            isSettingsOpen ? '' : 'text-[#A8AEB8] hover:text-[#E5E7EB] hover:bg-white/[0.06]'
           }`}
         >
-          <Settings className={`w-3.5 h-3.5 transition-transform duration-300 ${isSettingsOpen ? 'rotate-90' : ''}`} />
-        </button>
+          <Settings
+            className={`w-[15px] h-[15px] stroke-[1.85] pointer-events-none transition-transform duration-300 ${
+              isSettingsOpen ? 'rotate-90' : ''
+            }`}
+          />
+        </motion.button>
       </div>
     </nav>
   )

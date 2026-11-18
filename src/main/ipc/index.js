@@ -4,6 +4,42 @@ import { app, screen, Notification } from 'electron'
 import { expandIslandWindow, collapseIslandWindow } from '../window.js'
 import { isFullscreenActive } from '../fullscreenDetector.js'
 import { getLatestMediaState, mediaActions } from '../mediaBridge.js'
+import {
+  inspectShelfFiles,
+  pickShelfFiles,
+  openShelfFile,
+  revealShelfFile,
+  copyShelfFiles
+} from '../shelfManager.js'
+import {
+  getAppSettings,
+  updateAppSettings,
+  resetAppSettingsToDefaults,
+  readRawSettingsFile,
+  writeRawSettingsFile,
+  getSettingsFilePath,
+  MODULE_IDS
+} from '../settingsStore.js'
+import {
+  openSettingsWindow,
+  closeSettingsWindow,
+  isSettingsWindowOpen
+} from '../settingsWindow.js'
+import {
+  syncClipboardMonitoring,
+  stopClipboardMonitoring,
+  getClipboardPauseState,
+  toggleClipboardPause,
+  getClipboardHistory,
+  getClipboardHistoryCount,
+  copyClipboardItem,
+  togglePinClipboardItem,
+  deleteClipboardItem,
+  clearUnpinnedClipboardItems,
+  clearAllClipboardHistory,
+  openClipboardUrl
+} from '../clipboardManager.js'
+import { BrowserWindow } from 'electron'
 
 let hasGreetingPlayedInSession = false
 
@@ -43,16 +79,48 @@ function writeSettings(settings) {
   }
 }
 
+function readAppPackageMetadata() {
+  const candidates = [
+    path.join(app.getAppPath(), 'package.json'),
+    path.join(process.cwd(), 'package.json')
+  ]
+  for (const pkgPath of candidates) {
+    try {
+      if (fs.existsSync(pkgPath)) {
+        const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
+        if (parsed && typeof parsed === 'object') {
+          return {
+            name: typeof parsed.productName === 'string' ? parsed.productName : 'Milu',
+            version: typeof parsed.version === 'string' ? parsed.version : app.getVersion(),
+            description: typeof parsed.description === 'string' ? parsed.description : '',
+            author: typeof parsed.author === 'string' ? parsed.author : ''
+          }
+        }
+      }
+    } catch {}
+  }
+  return {
+    name: 'Milu',
+    version: app.getVersion(),
+    description: '',
+    author: ''
+  }
+}
+
 export function registerIpcHandlers(ipcMain, getWindow) {
   // App lifecycle & information handlers
   ipcMain.handle('app:ping', () => 'pong')
 
   ipcMain.handle('app:get-info', () => {
+    const meta = readAppPackageMetadata()
     return {
-      name: 'Milu',
-      version: app.getVersion(),
+      name: meta.name || 'Milu',
+      version: meta.version || app.getVersion(),
+      description: meta.description || '',
+      author: meta.author || '',
       platform: process.platform,
-      arch: process.arch
+      arch: process.arch,
+      electronVersion: process.versions.electron || ''
     }
   })
 
@@ -62,6 +130,7 @@ export function registerIpcHandlers(ipcMain, getWindow) {
   })
 
   ipcMain.handle('app:close', () => {
+    closeSettingsWindow()
     const win = getWindow()
     if (win && !win.isDestroyed()) win.close()
   })
@@ -71,6 +140,7 @@ export function registerIpcHandlers(ipcMain, getWindow) {
     if (win && !win.isDestroyed()) {
       const isPinned = !win.isAlwaysOnTop()
       win.setAlwaysOnTop(isPinned, 'floating')
+      updateAppSettings({ alwaysOnTop: isPinned })
       return isPinned
     }
     return false
@@ -104,27 +174,145 @@ export function registerIpcHandlers(ipcMain, getWindow) {
 
   // Durable settings persistence handlers (persisted to userData/settings.json)
   ipcMain.on('settings:get-sync', (event, key) => {
-    const settings = readSettings()
-    event.returnValue = (key ? settings[key] : settings) ?? null
+    if (!key) {
+      event.returnValue = getAppSettings()
+      return
+    }
+    const raw = readRawSettingsFile()
+    const sanitized = getAppSettings()
+    event.returnValue = (key in sanitized ? sanitized[key] : raw[key]) ?? null
   })
 
-  ipcMain.handle('settings:get', (event, key) => {
-    const settings = readSettings()
-    return key ? settings[key] : settings
+  ipcMain.handle('settings:get', (_event, key) => {
+    if (!key) return getAppSettings()
+    const raw = readRawSettingsFile()
+    const sanitized = getAppSettings()
+    return (key in sanitized ? sanitized[key] : raw[key]) ?? null
   })
 
-  ipcMain.handle('settings:set', (event, { key, value }) => {
-    const settings = readSettings()
-    settings[key] = value
-    writeSettings(settings)
+  ipcMain.handle('settings:get-all', () => {
+    return getAppSettings()
+  })
+
+  ipcMain.handle('settings:update', (_event, patch) => {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+      return { success: false, settings: getAppSettings() }
+    }
+    const next = updateAppSettings(patch)
+    syncClipboardMonitoring(Boolean(next.enabledModules?.clipboard))
+    const win = getWindow()
+    if (win && !win.isDestroyed() && typeof patch.alwaysOnTop === 'boolean') {
+      win.setAlwaysOnTop(next.alwaysOnTop, 'floating')
+    }
+    return { success: true, settings: next }
+  })
+
+  ipcMain.handle('settings:reset-defaults', () => {
+    const next = resetAppSettingsToDefaults()
+    syncClipboardMonitoring(Boolean(next.enabledModules?.clipboard))
+    const win = getWindow()
+    if (win && !win.isDestroyed()) {
+      win.setAlwaysOnTop(next.alwaysOnTop, 'floating')
+    }
+    return { success: true, settings: next }
+  })
+
+  ipcMain.handle('settings:set', (_event, { key, value } = {}) => {
+    if (typeof key !== 'string' || !key) return { success: false }
+    const sanitizedKeys = getAppSettings()
+    if (key in sanitizedKeys) {
+      const next = updateAppSettings({ [key]: value })
+      syncClipboardMonitoring(Boolean(next.enabledModules?.clipboard))
+      const win = getWindow()
+      if (win && !win.isDestroyed() && key === 'alwaysOnTop') {
+        win.setAlwaysOnTop(next.alwaysOnTop, 'floating')
+      }
+      return { success: true, settings: next }
+    }
+    const raw = readRawSettingsFile()
+    raw[key] = value
+    writeRawSettingsFile(raw)
+    // If Pomodoro module updated its own notification/sound flags, mirror into top-level app settings
+    if (key === 'milu_pomodoro_settings' && value && typeof value === 'object') {
+      const patch = {}
+      if (typeof value.notificationsEnabled === 'boolean') {
+        patch.pomodoroNotifications = value.notificationsEnabled
+      }
+      if (typeof value.soundEnabled === 'boolean') {
+        patch.pomodoroSound = value.soundEnabled
+      }
+      if (Object.keys(patch).length > 0) {
+        updateAppSettings(patch)
+      }
+    }
     return { success: true }
   })
 
-  ipcMain.on('settings:set-sync', (event, { key, value }) => {
-    const settings = readSettings()
-    settings[key] = value
-    writeSettings(settings)
+  ipcMain.on('settings:set-sync', (event, { key, value } = {}) => {
+    if (typeof key !== 'string' || !key) {
+      event.returnValue = false
+      return
+    }
+    const sanitizedKeys = getAppSettings()
+    if (key in sanitizedKeys) {
+      const next = updateAppSettings({ [key]: value })
+      syncClipboardMonitoring(Boolean(next.enabledModules?.clipboard))
+    } else {
+      const raw = readRawSettingsFile()
+      raw[key] = value
+      writeRawSettingsFile(raw)
+    }
     event.returnValue = true
+  })
+
+  // Dedicated Settings BrowserWindow handlers
+  ipcMain.handle('settings:open-window', (_event, section = null) => {
+    openSettingsWindow(typeof section === 'string' ? section : null)
+    return { success: true, isOpen: true }
+  })
+
+  ipcMain.handle('settings:close-window', () => {
+    closeSettingsWindow()
+    return { success: true, isOpen: false }
+  })
+
+  ipcMain.handle('settings:is-window-open', () => {
+    return isSettingsWindowOpen()
+  })
+
+  // Local storage summary & safe module data reset broadcast
+  ipcMain.handle('settings:get-storage-info', () => {
+    const filePath = getSettingsFilePath()
+    let settingsFileBytes = 0
+    try {
+      if (fs.existsSync(filePath)) {
+        settingsFileBytes = fs.statSync(filePath).size
+      }
+    } catch {}
+    return {
+      userDataDirName: path.basename(app.getPath('userData')),
+      settingsFileName: path.basename(filePath),
+      settingsFileBytes,
+      clipboardCount: getClipboardHistoryCount(),
+      storageMode: 'local-only'
+    }
+  })
+
+  ipcMain.handle('settings:clear-module-data', (_event, moduleId) => {
+    if (!MODULE_IDS.includes(moduleId)) {
+      return { success: false, error: 'Invalid module identifier' }
+    }
+    if (moduleId === 'clipboard') {
+      clearAllClipboardHistory()
+    }
+    for (const w of BrowserWindow.getAllWindows()) {
+      if (w && !w.isDestroyed() && w.webContents) {
+        try {
+          w.webContents.send('settings:module-data-cleared', { moduleId })
+        } catch {}
+      }
+    }
+    return { success: true, moduleId }
   })
 
   // Island dynamic window sizing handlers
@@ -149,6 +337,7 @@ export function registerIpcHandlers(ipcMain, getWindow) {
 
   // Dynamic mouse hit-testing & click-through management
   let isExpanded = false
+  let isNativeDialogOpen = false
   let cursorReconcileInterval = null
   let outsideCount = 0
   let currentNativeIgnore = true
@@ -179,6 +368,10 @@ export function registerIpcHandlers(ipcMain, getWindow) {
         stopReconcileTimer()
         return
       }
+      if (isNativeDialogOpen) {
+        outsideCount = 0
+        return
+      }
       try {
         const cursor = screen.getCursorScreenPoint()
         const bounds = win.getBounds()
@@ -186,8 +379,8 @@ export function registerIpcHandlers(ipcMain, getWindow) {
         const localY = cursor.y - bounds.y
         const diffX = Math.abs(localX - bounds.width / 2)
 
-        // Expanded panel interactive area: generous bounds covering panel (462px) and bottom nav bar with tolerance for DPI scaling
-        const insideExpanded = localY >= -20 && localY <= 240 && diffX <= 275
+        // Expanded panel interactive area: generous bounds covering panel (462x200px) and bottom nav bar with tolerance for DPI scaling
+        const insideExpanded = localY >= -20 && localY <= 258 && diffX <= 275
 
         if (insideExpanded) {
           outsideCount = 0
@@ -256,7 +449,7 @@ export function registerIpcHandlers(ipcMain, getWindow) {
 
     return {
       isInsideCompact: localY >= 0 && localY <= 44 && diffX <= compactHalfWidth,
-      isInsideExpanded: localY >= 0 && localY <= 175 && diffX <= 224,
+      isInsideExpanded: localY >= 0 && localY <= 200 && diffX <= 231,
       isInsideWindow: localX >= 0 && localX < bounds.width && localY >= 0 && localY < bounds.height,
       localX,
       localY
@@ -297,9 +490,13 @@ export function registerIpcHandlers(ipcMain, getWindow) {
     return await mediaActions.seek(seconds)
   })
 
-  // System desktop notification dispatch
+  // System desktop notification dispatch (respects global Milu notification setting)
   ipcMain.handle('notification:show', (_event, { title, body, silent } = {}) => {
     try {
+      const appSettings = getAppSettings()
+      if (!appSettings.notificationsEnabled) {
+        return { success: false, reason: 'notifications-disabled' }
+      }
       if (Notification.isSupported()) {
         const notif = new Notification({
           title: title || 'Milu Pomodoro',
@@ -313,5 +510,115 @@ export function registerIpcHandlers(ipcMain, getWindow) {
       console.error('[Notification] Failed to show notification:', err)
     }
     return { success: false }
+  })
+
+  // =========================================================================
+  // Quick File Shelf Handlers (validated local file operations only)
+  // =========================================================================
+  ipcMain.handle('shelf:pick-files', async () => {
+    const win = getWindow()
+    isNativeDialogOpen = true
+    outsideCount = 0
+    try {
+      return await pickShelfFiles(win)
+    } catch (err) {
+      console.error('[Shelf] Failed to pick files:', err)
+      return { canceled: true, files: [], error: 'Failed to open file dialog' }
+    } finally {
+      isNativeDialogOpen = false
+      outsideCount = 0
+    }
+  })
+
+  ipcMain.handle('shelf:inspect-files', async (_event, paths) => {
+    try {
+      return await inspectShelfFiles(paths)
+    } catch (err) {
+      console.error('[Shelf] Failed to inspect files:', err)
+      return { success: false, files: [], error: 'Failed to inspect files' }
+    }
+  })
+
+  ipcMain.handle('shelf:open-file', async (_event, filePath) => {
+    try {
+      return await openShelfFile(filePath)
+    } catch (err) {
+      console.error('[Shelf] Failed to open file:', err)
+      return { success: false, code: 'OPEN_FAILED', error: 'Unable to open file' }
+    }
+  })
+
+  ipcMain.handle('shelf:reveal-file', async (_event, filePath) => {
+    try {
+      return await revealShelfFile(filePath)
+    } catch (err) {
+      console.error('[Shelf] Failed to reveal file:', err)
+      return { success: false, code: 'REVEAL_FAILED', error: 'Unable to reveal file' }
+    }
+  })
+
+  ipcMain.handle('shelf:copy-files', async (_event, paths) => {
+    try {
+      return await copyShelfFiles(paths)
+    } catch (err) {
+      console.error('[Shelf] Failed to copy files to clipboard:', err)
+      return { success: false, code: 'COPY_FAILED', error: 'Unable to copy to clipboard' }
+    }
+  })
+
+  // =========================================================================
+  // Universal Clipboard Handlers (opt-in monitoring managed strictly in main)
+  // =========================================================================
+  syncClipboardMonitoring(Boolean(getAppSettings().enabledModules?.clipboard))
+  app.on('before-quit', () => {
+    stopClipboardMonitoring()
+    try {
+      if (getAppSettings().clipboardAutoClearOnQuit === true) {
+        clearUnpinnedClipboardItems({ silent: true })
+      }
+    } catch (err) {
+      console.error('[Clipboard] Auto-clear unpinned on quit failed:', err)
+    }
+  })
+
+  ipcMain.handle('clipboard:get-history', () => {
+    return getClipboardHistory()
+  })
+
+  ipcMain.handle('clipboard:get-pause-state', () => {
+    return getClipboardPauseState()
+  })
+
+  ipcMain.handle('clipboard:toggle-pause', () => {
+    return toggleClipboardPause()
+  })
+
+  ipcMain.handle('clipboard:copy-item', (_event, id) => {
+    if (typeof id !== 'string' || !id.trim()) {
+      return { success: false, error: 'Invalid clipboard item ID' }
+    }
+    return copyClipboardItem(id)
+  })
+
+  ipcMain.handle('clipboard:toggle-pin', (_event, id) => {
+    if (typeof id !== 'string' || !id.trim()) {
+      return { success: false, error: 'Invalid clipboard item ID' }
+    }
+    return togglePinClipboardItem(id)
+  })
+
+  ipcMain.handle('clipboard:delete-item', (_event, id) => {
+    if (typeof id !== 'string' || !id.trim()) {
+      return { success: false, error: 'Invalid clipboard item ID' }
+    }
+    return deleteClipboardItem(id)
+  })
+
+  ipcMain.handle('clipboard:clear-unpinned', () => {
+    return clearUnpinnedClipboardItems()
+  })
+
+  ipcMain.handle('clipboard:open-url', async (_event, url) => {
+    return await openClipboardUrl(url)
   })
 }

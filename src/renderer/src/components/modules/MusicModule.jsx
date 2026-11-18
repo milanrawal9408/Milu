@@ -104,9 +104,12 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
   // =========================================================================
   if (!hasMedia) {
     return (
-      <div className="w-full h-full flex flex-col justify-between py-0.5 px-1.5 select-none pointer-events-auto">
+      <div
+        data-testid="music-module"
+        className="w-full h-full flex flex-col justify-between pt-0.5 pb-1.5 px-1.5 select-none pointer-events-auto"
+      >
         {/* Section A: Header */}
-        <div className="w-full flex items-center justify-between">
+        <div className="w-full flex items-center justify-between shrink-0">
           <div className="flex items-center gap-1.5">
             <span className="text-[9px] font-bold tracking-[0.18em] uppercase text-slate-400">
               Now Playing
@@ -115,7 +118,7 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
         </div>
 
         {/* Section B: Main music content */}
-        <div className="w-full flex items-center gap-4 my-auto">
+        <div className="w-full flex-1 flex items-center gap-2.5 pt-1">
           {/* Left: Static Turntable Vinyl Presentation */}
           <VinylPlayer
             isPlaying={false}
@@ -127,19 +130,19 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
           />
 
           {/* Right: Metadata + Disabled Controls */}
-          <div className="flex-1 min-w-0 flex flex-col justify-center">
-            <h3 className="text-sm font-semibold text-slate-300 drop-shadow-sm leading-tight truncate">
+          <div className="flex-1 min-w-0 pr-0.5 flex flex-col justify-center">
+            <h3 className="block w-full text-sm font-semibold text-slate-300 drop-shadow-sm leading-[1.3] truncate">
               No Media Playing
             </h3>
-            <p className="text-xs text-slate-400 leading-snug mt-0.5 truncate">
+            <p className="block w-full text-xs text-slate-400 leading-[1.35] mt-0.5 truncate">
               Play audio in Spotify, YouTube, or browser
             </p>
-            <p className="text-[10px] text-slate-400 font-mono mt-0.5">
+            <p className="block w-full text-[10px] text-slate-400 font-mono leading-[1.3] mt-0.5 truncate">
               Waiting for Windows media session
             </p>
 
-            {/* Playback Controls (Clickable to trigger or resume playback) */}
-            <div className="flex items-center gap-3.5 mt-2.5">
+            {/* Playback Controls (Optically flush-aligned with metadata left edge) */}
+            <div className="flex items-center gap-3.5 mt-2 -ml-1.5">
               <button
                 type="button"
                 onClick={handlePrev}
@@ -169,12 +172,15 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
         </div>
 
         {/* Section C: Timeline Row */}
-        <div className="w-full flex items-center gap-2.5 pt-0.5 opacity-30 select-none cursor-not-allowed">
-          <span className="text-[10px] font-mono text-slate-400 w-7 text-right shrink-0">
+        <div
+          data-testid="music-timeline"
+          className="w-full flex items-center gap-2 shrink-0 opacity-30 select-none cursor-not-allowed"
+        >
+          <span className="text-[10px] font-mono tabular-nums leading-none text-slate-400 w-8 text-left shrink-0">
             0:00
           </span>
           <div className="flex-1 h-1.5 bg-white/10 rounded-full relative overflow-hidden" />
-          <span className="text-[10px] font-mono text-slate-400 w-7 text-left shrink-0">
+          <span className="text-[10px] font-mono tabular-nums leading-none text-slate-400 w-8 text-right shrink-0">
             0:00
           </span>
         </div>
@@ -186,9 +192,12 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
   // STATE 2: Active Media Session (Playing or Paused)
   // =========================================================================
   return (
-    <div className="w-full h-full flex flex-col justify-between py-0.5 px-1.5 select-none pointer-events-auto">
+    <div
+      data-testid="music-module"
+      className="w-full h-full flex flex-col justify-between pt-0.5 pb-1.5 px-1.5 select-none pointer-events-auto"
+    >
       {/* Section A: Header (Playback state communicated visually through turntable) */}
-      <div className="w-full flex items-center justify-between">
+      <div className="w-full flex items-center justify-between shrink-0">
         <div className="flex items-center gap-1.5">
           <span className="text-[9px] font-bold tracking-[0.18em] uppercase text-slate-400">
             Now Playing
@@ -197,7 +206,7 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
       </div>
 
       {/* Section B: Main music content */}
-      <div className="w-full flex items-center gap-4 my-auto">
+      <div className="w-full flex-1 flex items-center gap-2.5 pt-1">
         {/* Left: Animated Turntable Vinyl Record Player */}
         <VinylPlayer
           isPlaying={isPlaying}
@@ -209,10 +218,11 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
         />
 
         {/* Right: Metadata + Playback Controls Group */}
-        <div className="flex-1 min-w-0 flex flex-col justify-center">
-          {/* Track Title */}
+        <div className="flex-1 min-w-0 pr-0.5 flex flex-col justify-center">
+          {/* Track Title (strict single-line ellipsis truncation with clean descender clearance) */}
           <h3
-            className="text-[13px] font-semibold text-white truncate drop-shadow-sm leading-tight tracking-tight"
+            data-testid="music-track-title"
+            className="block w-full text-[13px] font-semibold text-white truncate drop-shadow-sm leading-[1.3] tracking-tight"
             title={displayTitle}
           >
             {displayTitle}
@@ -220,7 +230,8 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
 
           {/* Artist Name */}
           <p
-            className="text-[11px] text-slate-300 font-medium truncate mt-0.5 leading-snug"
+            data-testid="music-track-artist"
+            className="block w-full text-[11px] text-slate-300 font-medium truncate mt-0.5 leading-[1.35]"
             title={displayArtist}
           >
             {displayArtist}
@@ -228,13 +239,16 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
 
           {/* Secondary Album & Source Information */}
           {(album || displaySource) && (
-            <p className="text-[9.5px] text-slate-400 truncate mt-0.5 leading-tight flex items-center gap-1.5">
+            <p
+              data-testid="music-track-meta"
+              className="w-full min-w-0 text-[9.5px] text-slate-400 mt-0.5 leading-[1.3] flex items-center gap-1.5"
+            >
               {album && (
-                <span className="truncate" title={album}>
+                <span className="min-w-0 truncate" title={album}>
                   {album}
                 </span>
               )}
-              {album && displaySource && <span className="text-slate-400 text-[8px]">•</span>}
+              {album && displaySource && <span className="text-slate-400 text-[8px] shrink-0">•</span>}
               {displaySource && (
                 <span className="font-mono text-[9px] uppercase tracking-wider text-cyan-400/80 shrink-0">
                   {displaySource}
@@ -243,11 +257,15 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
             </p>
           )}
 
-          {/* Properly Grouped Playback Controls */}
-          <div className="flex items-center gap-3.5 mt-2">
+          {/* Properly Grouped Playback Controls (optically flush-aligned with title left edge) */}
+          <div
+            data-testid="music-controls"
+            className="flex items-center gap-3.5 mt-2 -ml-1.5"
+          >
             {/* Previous Track */}
             <button
               type="button"
+              data-testid="music-prev-btn"
               onClick={handlePrev}
               disabled={!canPrev}
               title={canPrev ? 'Previous Track' : 'Previous (Unsupported)'}
@@ -263,6 +281,7 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
             {/* Primary Prominent Circular Play/Pause Button */}
             <button
               type="button"
+              data-testid="music-toggle-btn"
               onClick={handleToggle}
               disabled={isPlayButtonDisabled}
               title={
@@ -288,6 +307,7 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
             {/* Next Track */}
             <button
               type="button"
+              data-testid="music-next-btn"
               onClick={handleNext}
               disabled={!canNext}
               title={canNext ? 'Next Track' : 'Next (Unsupported)'}
@@ -304,9 +324,12 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
       </div>
 
       {/* Section C: Dedicated Full-Width Timeline Row */}
-      <div className="w-full flex items-center gap-2.5 pt-0.5 select-none">
+      <div
+        data-testid="music-timeline"
+        className="w-full flex items-center gap-2 shrink-0 select-none"
+      >
         {/* Elapsed Time */}
-        <span className="text-[10px] font-mono text-slate-400 w-7 text-right shrink-0">
+        <span className="text-[10px] font-mono tabular-nums leading-none text-slate-400 w-8 text-left shrink-0">
           {formatTime(currentPosition)}
         </span>
 
@@ -337,7 +360,7 @@ export default function MusicModule({ eyeColor: propEyeColor }) {
         </div>
 
         {/* Total Duration */}
-        <span className="text-[10px] font-mono text-slate-400 w-7 text-left shrink-0">
+        <span className="text-[10px] font-mono tabular-nums leading-none text-slate-400 w-8 text-right shrink-0">
           {formatTime(duration)}
         </span>
       </div>

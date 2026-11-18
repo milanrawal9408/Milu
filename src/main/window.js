@@ -3,6 +3,8 @@ import path from 'path'
 import fs from 'fs'
 import { fileURLToPath } from 'url'
 import { initFullscreenDetection } from './fullscreenDetector.js'
+import { getAppSettings } from './settingsStore.js'
+import { closeSettingsWindow } from './settingsWindow.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -80,8 +82,10 @@ export function createIslandWindow() {
     }
   })
 
+  const initialAlwaysOnTop = getAppSettings().alwaysOnTop
+
   // Set floating level above standard windows without aggressive screen-saver elevation
-  win.setAlwaysOnTop(true, 'floating')
+  win.setAlwaysOnTop(initialAlwaysOnTop, 'floating')
 
   // Initialize in click-through mode from frame 1 so transparent areas never block underlying apps
   win.setIgnoreMouseEvents(true, { forward: true })
@@ -91,19 +95,19 @@ export function createIslandWindow() {
 
   win.on('ready-to-show', () => {
     win.show()
-    win.setAlwaysOnTop(true, 'floating')
+    win.setAlwaysOnTop(getAppSettings().alwaysOnTop, 'floating')
   })
 
-  // Ensure window stays topmost whenever shown or restored
+  // Ensure window respects always-on-top preference whenever shown or restored
   win.on('show', () => {
     if (!win.isDestroyed()) {
-      win.setAlwaysOnTop(true, 'floating')
+      win.setAlwaysOnTop(getAppSettings().alwaysOnTop, 'floating')
     }
   })
 
   win.on('restore', () => {
     if (!win.isDestroyed()) {
-      win.setAlwaysOnTop(true, 'floating')
+      win.setAlwaysOnTop(getAppSettings().alwaysOnTop, 'floating')
     }
   })
 
@@ -123,6 +127,7 @@ export function createIslandWindow() {
     screen.removeListener('display-metrics-changed', handleDisplayChange)
     screen.removeListener('display-added', handleDisplayChange)
     screen.removeListener('display-removed', handleDisplayChange)
+    closeSettingsWindow()
   })
 
   win.webContents.on('did-finish-load', () => {
