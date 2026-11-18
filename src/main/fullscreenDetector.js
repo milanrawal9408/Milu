@@ -3,12 +3,16 @@ import path from 'path'
 import fs from 'fs'
 import { app } from 'electron'
 import { fileURLToPath } from 'url'
-import { isGreetingPlayed } from './ipc/index.js'
+import { isGreetingPlayed, resetIslandExpandedState } from './ipc/index.js'
+import { getAppSettings } from './settingsStore.js'
+import { applyIslandAlwaysOnTop } from './window.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const MAX_DETECTOR_RESTARTS = 5
-const DETECTOR_RESTART_DELAY_MS = 1500
+const DETECTOR_RESTART_BASE_DELAY_MS = 1500
+const DETECTOR_RESTART_MAX_DELAY_MS = 30000
+const DETECTOR_HEALTHY_UPTIME_MS = 60000
 
 let isHiddenByFullscreen = false
 
@@ -49,6 +53,7 @@ export function initFullscreenDetection(win) {
   const candidates = [
     path.join(process.cwd(), 'resources/fullscreen-detector.exe'),
     path.join(app.getAppPath(), 'resources/fullscreen-detector.exe'),
+    path.join(process.resourcesPath, 'resources', 'fullscreen-detector.exe'),
     path.join(process.resourcesPath, 'fullscreen-detector.exe'),
     path.join(__dirname, '../../resources/fullscreen-detector.exe')
   ]
@@ -74,7 +79,15 @@ export function initFullscreenDetection(win) {
   let hasShownOnce = Boolean(win && !win.isDestroyed() && win.isVisible())
   let restartCount = 0
   let restartTimer = null
+  let healthyUptimeTimer = null
   let currentDetector = null
+
+  const clearHealthyUptimeTimer = () => {
+    if (healthyUptimeTimer) {
+      clearTimeout(healthyUptimeTimer)
+      healthyUptimeTimer = null
+    }
+  }
 
   win.on('show', () => {
     hasShownOnce = true
@@ -99,8 +112,8 @@ export function initFullscreenDetection(win) {
 
     // Restore without stealing focus
     win.showInactive()
-    // Re-assert floating topmost Z-order so Milu is not obscured behind active windows
-    win.setAlwaysOnTop(true, 'floating')
+    // Respect user's alwaysOnTop preference from settings.json (with screen-saver band + moveTop)
+    applyIslandAlwaysOnTop(win, Boolean(getAppSettings().alwaysOnTop))
 
     // Force compositor invalidation for transparent window DWM surface
     if (win.webContents) {
@@ -117,6 +130,8 @@ export function initFullscreenDetection(win) {
     if (!win || win.isDestroyed() || isShuttingDown) return
     isHiddenByFullscreen = true
     logDiagnostics('HIDE', reason)
+    // Collapse any hover-expanded panel & restore click-through before hiding
+    resetIslandExpandedState(win)
     win.hide()
   }
 
@@ -129,19 +144,24 @@ export function initFullscreenDetection(win) {
       return
     }
     if (restartTimer) return
+    const delayMs = Math.min(
+      DETECTOR_RESTART_MAX_DELAY_MS,
+      DETECTOR_RESTART_BASE_DELAY_MS * Math.pow(2, restartCount)
+    )
     restartCount += 1
     restartTimer = setTimeout(() => {
       restartTimer = null
       if (!isShuttingDown && win && !win.isDestroyed()) {
         console.log(
-          `[FullscreenDetector] Respawning detector (attempt ${restartCount}/${MAX_DETECTOR_RESTARTS})`
+          `[FullscreenDetector] Respawning detector (attempt ${restartCount}/${MAX_DETECTOR_RESTARTS}, backoff ${delayMs}ms)`
         )
         spawnDetector()
       }
-    }, DETECTOR_RESTART_DELAY_MS)
+    }, delayMs)
   }
 
   const spawnDetector = () => {
+    clearHealthyUptimeTimer()
     console.log(`[FullscreenDetector] Spawning detector: ${exePath} with Milu HWND: ${hwndArg}`)
 
     const proc = spawn(exePath, [hwndArg], {
@@ -149,6 +169,17 @@ export function initFullscreenDetection(win) {
       windowsHide: true
     })
     currentDetector = proc
+
+    // Reset restart budget once the helper stays running cleanly for 60s
+    healthyUptimeTimer = setTimeout(() => {
+      healthyUptimeTimer = null
+      if (!isShuttingDown && proc === currentDetector && proc.exitCode === null && !proc.killed) {
+        if (restartCount > 0) {
+          console.log('[FullscreenDetector] Helper healthy for 60s; resetting restart count to 0')
+          restartCount = 0
+        }
+      }
+    }, DETECTOR_HEALTHY_UPTIME_MS)
 
     let stdoutBuffer = ''
     proc.stdout.on('data', (chunk) => {
@@ -188,6 +219,7 @@ export function initFullscreenDetection(win) {
 
     proc.on('error', (err) => {
       if (proc !== currentDetector) return
+      clearHealthyUptimeTimer()
       console.warn('[FullscreenDetector] Error spawning detector process:', err)
       if (isHiddenByFullscreen) {
         restoreMilu('Detector process error fallback')
@@ -196,6 +228,7 @@ export function initFullscreenDetection(win) {
 
     proc.on('exit', (code) => {
       if (proc !== currentDetector) return
+      clearHealthyUptimeTimer()
       console.log(`[FullscreenDetector] Detector process exited with code ${code}`)
       if (!isShuttingDown) {
         if (isHiddenByFullscreen || (hasShownOnce && !win.isVisible() && !win.isMinimized())) {
@@ -229,12 +262,27 @@ export function initFullscreenDetection(win) {
 
     if (!isHiddenByFullscreen && hasShownOnce && !win.isVisible() && !win.isMinimized()) {
       restoreMilu('Watchdog: window became invisible while not suppressed by fullscreen')
+      return
+    }
+
+    // Z-order self-healing: if Windows Snipping Tool or a DWM overlay demotes Milu's topmost
+    // band behind a maximized window while win.isVisible() stays true, re-assert screen-saver
+    // always-on-top + moveTop() without stealing focus (strictly respecting alwaysOnTop setting).
+    if (
+      !isHiddenByFullscreen &&
+      hasShownOnce &&
+      win.isVisible() &&
+      !win.isMinimized() &&
+      getAppSettings().alwaysOnTop === true
+    ) {
+      applyIslandAlwaysOnTop(win, true)
     }
   }, 2500)
 
   const cleanup = () => {
     isShuttingDown = true
     clearInterval(watchdogInterval)
+    clearHealthyUptimeTimer()
     if (restartTimer) {
       clearTimeout(restartTimer)
       restartTimer = null

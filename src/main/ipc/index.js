@@ -1,7 +1,11 @@
 import fs from 'fs'
 import path from 'path'
 import { app, screen, Notification } from 'electron'
-import { expandIslandWindow, collapseIslandWindow } from '../window.js'
+import {
+  expandIslandWindow,
+  collapseIslandWindow,
+  applyIslandAlwaysOnTop
+} from '../window.js'
 import { isFullscreenActive } from '../fullscreenDetector.js'
 import { getLatestMediaState, mediaActions } from '../mediaBridge.js'
 import {
@@ -42,9 +46,27 @@ import {
 import { BrowserWindow } from 'electron'
 
 let hasGreetingPlayedInSession = false
+let resetExpandedStateHandler = null
 
 export function isGreetingPlayed() {
   return hasGreetingPlayedInSession
+}
+
+export function resetIslandExpandedState(win = null) {
+  if (typeof resetExpandedStateHandler === 'function') {
+    resetExpandedStateHandler(win)
+    return
+  }
+  if (win && !win.isDestroyed()) {
+    try {
+      win.setIgnoreMouseEvents(true, { forward: true })
+    } catch {}
+    if (win.webContents) {
+      try {
+        win.webContents.send('island:request-collapse')
+      } catch {}
+    }
+  }
 }
 
 function getSettingsPath() {
@@ -139,7 +161,7 @@ export function registerIpcHandlers(ipcMain, getWindow) {
     const win = getWindow()
     if (win && !win.isDestroyed()) {
       const isPinned = !win.isAlwaysOnTop()
-      win.setAlwaysOnTop(isPinned, 'floating')
+      applyIslandAlwaysOnTop(win, isPinned)
       updateAppSettings({ alwaysOnTop: isPinned })
       return isPinned
     }
@@ -202,7 +224,7 @@ export function registerIpcHandlers(ipcMain, getWindow) {
     syncClipboardMonitoring(Boolean(next.enabledModules?.clipboard))
     const win = getWindow()
     if (win && !win.isDestroyed() && typeof patch.alwaysOnTop === 'boolean') {
-      win.setAlwaysOnTop(next.alwaysOnTop, 'floating')
+      applyIslandAlwaysOnTop(win, next.alwaysOnTop)
     }
     return { success: true, settings: next }
   })
@@ -212,7 +234,7 @@ export function registerIpcHandlers(ipcMain, getWindow) {
     syncClipboardMonitoring(Boolean(next.enabledModules?.clipboard))
     const win = getWindow()
     if (win && !win.isDestroyed()) {
-      win.setAlwaysOnTop(next.alwaysOnTop, 'floating')
+      applyIslandAlwaysOnTop(win, next.alwaysOnTop)
     }
     return { success: true, settings: next }
   })
@@ -225,7 +247,7 @@ export function registerIpcHandlers(ipcMain, getWindow) {
       syncClipboardMonitoring(Boolean(next.enabledModules?.clipboard))
       const win = getWindow()
       if (win && !win.isDestroyed() && key === 'alwaysOnTop') {
-        win.setAlwaysOnTop(next.alwaysOnTop, 'floating')
+        applyIslandAlwaysOnTop(win, next.alwaysOnTop)
       }
       return { success: true, settings: next }
     }
@@ -361,11 +383,31 @@ export function registerIpcHandlers(ipcMain, getWindow) {
     outsideCount = 0
   }
 
+  function resetExpandedState(targetWin = null) {
+    const w = targetWin || getWindow()
+    const wasExpanded = isExpanded
+    isExpanded = false
+    stopReconcileTimer()
+    if (w && !w.isDestroyed()) {
+      setNativeIgnore(w, true)
+      if (wasExpanded && w.webContents) {
+        try {
+          w.webContents.send('island:request-collapse')
+        } catch {}
+      }
+    }
+  }
+  resetExpandedStateHandler = resetExpandedState
+
   function startReconcileTimer(win) {
     stopReconcileTimer()
     cursorReconcileInterval = setInterval(() => {
       if (!win || win.isDestroyed() || !isExpanded) {
         stopReconcileTimer()
+        return
+      }
+      if (!win.isVisible() || isFullscreenActive()) {
+        resetExpandedState(win)
         return
       }
       if (isNativeDialogOpen) {
@@ -388,12 +430,7 @@ export function registerIpcHandlers(ipcMain, getWindow) {
           outsideCount++
           if (outsideCount >= 6) {
             // Cursor physically verified outside expanded panel for >= 360ms: trigger collapse & restore click-through
-            isExpanded = false
-            setNativeIgnore(win, true)
-            stopReconcileTimer()
-            if (!win.isDestroyed() && win.webContents) {
-              win.webContents.send('island:request-collapse')
-            }
+            resetExpandedState(win)
           }
         }
       } catch {
@@ -410,6 +447,10 @@ export function registerIpcHandlers(ipcMain, getWindow) {
   ipcMain.on('island:set-expanded', (event, expanded) => {
     const win = getWindow()
     if (!win || win.isDestroyed()) return
+    if (expanded && (!win.isVisible() || isFullscreenActive())) {
+      resetExpandedState(win)
+      return
+    }
     isExpanded = expanded
     if (expanded) {
       setNativeIgnore(win, false)

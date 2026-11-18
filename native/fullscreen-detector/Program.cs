@@ -78,11 +78,21 @@ public class Program {
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr")]
     public static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
 
+    const int GWL_STYLE = -16;
+    const int GWL_EXSTYLE = -20;
+
     public static uint GetWindowStyle(IntPtr hWnd) {
         if (IntPtr.Size == 8) {
-            return (uint)GetWindowLongPtr64(hWnd, -16).ToInt64();
+            return (uint)GetWindowLongPtr64(hWnd, GWL_STYLE).ToInt64();
         }
-        return (uint)GetWindowLong32(hWnd, -16);
+        return (uint)GetWindowLong32(hWnd, GWL_STYLE);
+    }
+
+    public static uint GetWindowExStyle(IntPtr hWnd) {
+        if (IntPtr.Size == 8) {
+            return (uint)GetWindowLongPtr64(hWnd, GWL_EXSTYLE).ToInt64();
+        }
+        return (uint)GetWindowLong32(hWnd, GWL_EXSTYLE);
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -107,11 +117,12 @@ public class Program {
     const uint WS_CAPTION = 0x00C00000;
     const uint WS_THICKFRAME = 0x00040000;
     const uint WS_MAXIMIZE = 0x01000000;
+    const uint WS_EX_TOOLWINDOW = 0x00000080;
 
-    // Require genuine fullscreen to persist for 350ms before hiding Milu,
+    // Require genuine fullscreen to persist for 100ms before hiding Milu,
     // eliminating 1-frame false hides during Explorer/shell/maximize transitions.
     // Restoring to visible (false) is always immediate (0ms).
-    const int ENTER_CONFIRM_MS = 350;
+    const int ENTER_CONFIRM_MS = 100;
 
     static readonly HashSet<string> IgnoredShellClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
         "Progman",
@@ -129,6 +140,16 @@ public class Program {
         "ImmersiveLauncher",
         "SearchHost",
         "Shell_InputSwitchTopLevelWindow"
+    };
+
+    static readonly HashSet<string> IgnoredProcesses = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+        "ScreenClippingHost",
+        "SnippingTool",
+        "ShellExperienceHost",
+        "StartMenuExperienceHost",
+        "SearchHost",
+        "SearchApp",
+        "LockApp"
     };
 
     static bool lastEmittedState = false;
@@ -176,11 +197,11 @@ public class Program {
             Check();
         }, null, Timeout.Infinite, Timeout.Infinite);
 
-        // Periodic check timer (every 400ms) catches programmatic F11/video fullscreen changes
+        // Periodic check timer (every 150ms) catches programmatic F11/video fullscreen changes
         // (which do not emit EVENT_SYSTEM_FOREGROUND) and guarantees stale states never trap Milu
         System.Threading.Timer watchdogTimer = new System.Threading.Timer((state) => {
             Check();
-        }, null, 400, 400);
+        }, null, 150, 150);
 
         Check();
 
@@ -262,6 +283,12 @@ public class Program {
             return false;
         }
 
+        uint exStyle = GetWindowExStyle(fg);
+        if ((exStyle & WS_EX_TOOLWINDOW) != 0) {
+            details = "reason=tool-window;cls=" + cls;
+            return false;
+        }
+
         RECT fgRect;
         if (!TryGetVisibleRect(fg, out fgRect)) {
             details = "reason=no-rect;cls=" + cls;
@@ -314,28 +341,39 @@ public class Program {
             return false;
         }
 
-        // 2. Unconditionally reject ordinary maximized / standard framed desktop windows
-        //    regardless of whether the taskbar is docked or auto-hidden.
+        // 2. Reject standard framed / normal maximized windows (e.g. Explorer, Browser, VS Code)
+        //    even when the taskbar is auto-hidden, WITHOUT rejecting genuine borderless F11 /
+        //    YouTube fullscreen windows (Chromium preserves WS_MAXIMIZE / IsZoomed() == true when
+        //    entering F11 from a maximized window while stripping WS_CAPTION & WS_THICKFRAME).
         uint style = GetWindowStyle(fg);
         bool isZoomed = IsZoomed(fg);
-        bool hasMaximizeStyle = (style & WS_MAXIMIZE) != 0;
         bool hasCaption = (style & WS_CAPTION) == WS_CAPTION;
         bool hasThickFrame = (style & WS_THICKFRAME) != 0;
 
-        if (isZoomed && (hasMaximizeStyle || (hasCaption && hasThickFrame))) {
-            details = "reason=maximized-window;cls=" + cls;
+        if (hasCaption && hasThickFrame) {
+            details = "reason=framed-window;cls=" + cls;
             return false;
         }
 
-        // Windows File Explorer (CabinetWClass) with standard window frame or zoomed state
-        // is never genuine fullscreen (true F11 Explorer removes caption/frame).
+        if (isZoomed && (hasCaption || hasThickFrame)) {
+            details = "reason=maximized-framed-window;cls=" + cls;
+            return false;
+        }
+
+        // Windows File Explorer (CabinetWClass) with standard window frame is never fullscreen
+        // (true F11 Explorer removes caption and thickframe).
         if (string.Equals(cls, "CabinetWClass", StringComparison.OrdinalIgnoreCase) &&
-            (isZoomed || hasCaption || hasThickFrame)) {
+            (hasCaption || hasThickFrame)) {
             details = "reason=explorer-standard-window;cls=" + cls;
             return false;
         }
 
+        // 3. Exclude screenshot capture overlays (Snipping Tool / ScreenClippingHost) & shell hosts
         string proc = GetProcessNameSafe(fg);
+        if (IgnoredProcesses.Contains(proc)) {
+            details = "reason=ignored-process;proc=" + proc + ";cls=" + cls;
+            return false;
+        }
         details = string.Format(
             "cls={0};proc={1};zoomed={2};style=0x{3:X8};rect={4},{5},{6},{7};mon={8},{9},{10},{11};work={12},{13},{14},{15}",
             cls,

@@ -154,7 +154,11 @@ function ShelfEmptyIllustration({ isDragOver }) {
   )
 }
 
-export default function ShelfModule() {
+export default function ShelfModule({
+  externalDragOver = false,
+  pendingDrop = null,
+  onConsumePendingDrop = null
+} = {}) {
   const [files, setFiles] = useState(() => loadShelfFiles())
   const [isDragOver, setIsDragOver] = useState(false)
   const [isBusy, setIsBusy] = useState(false)
@@ -164,6 +168,7 @@ export default function ShelfModule() {
   const dragDepthRef = useRef(0)
   const statusTimerRef = useRef(null)
   const copiedTimerRef = useRef(null)
+  const lastConsumedDropIdRef = useRef(null)
   const filesRef = useRef(files)
   filesRef.current = files
 
@@ -304,20 +309,70 @@ export default function ShelfModule() {
     [showStatus, updateFiles]
   )
 
+  const ingestDroppedPaths = useCallback(
+    async (rawPaths) => {
+      const validPaths = (Array.isArray(rawPaths) ? rawPaths : []).filter(isLikelyAbsolutePath)
+
+      if (validPaths.length === 0) {
+        showStatus('Unsupported drop item', 'warn')
+        return
+      }
+
+      const inspectApi = window.api?.shelf?.inspectFiles
+      if (typeof inspectApi !== 'function') {
+        showStatus('File bridge unavailable', 'warn')
+        return
+      }
+
+      setIsBusy(true)
+      try {
+        const res = await inspectApi(validPaths)
+        if (res?.success && Array.isArray(res.files)) {
+          const validExisting = res.files.filter((item) => item.exists)
+          if (validExisting.length === 0) {
+            showStatus('File unavailable', 'warn')
+          } else {
+            mergeInspectedFiles(validExisting)
+          }
+        } else {
+          showStatus('Could not inspect dropped files', 'warn')
+        }
+      } catch (err) {
+        console.error('Drop handling failed:', err)
+        showStatus('Could not add files', 'warn')
+      } finally {
+        setIsBusy(false)
+      }
+    },
+    [mergeInspectedFiles, showStatus]
+  )
+
+  // Consume coordinated external drops handed off by App.jsx (handles mid-transition drops with zero double-adding)
+  useEffect(() => {
+    if (!pendingDrop || pendingDrop.id === lastConsumedDropIdRef.current) return
+    lastConsumedDropIdRef.current = pendingDrop.id
+    dragDepthRef.current = 0
+    setIsDragOver(false)
+    onConsumePendingDrop?.(pendingDrop.id)
+    if (pendingDrop.fileCount > 0) {
+      ingestDroppedPaths(pendingDrop.paths)
+    }
+  }, [pendingDrop, onConsumePendingDrop, ingestDroppedPaths])
+
   const handleDragEnter = (e) => {
-    e.preventDefault()
-    e.stopPropagation()
     const hasFiles = Array.from(e.dataTransfer?.types || []).includes('Files')
     if (!hasFiles) return
+    e.preventDefault()
+    if (!onConsumePendingDrop) e.stopPropagation()
     dragDepthRef.current += 1
     setIsDragOver(true)
   }
 
   const handleDragOver = (e) => {
-    e.preventDefault()
-    e.stopPropagation()
     const hasFiles = Array.from(e.dataTransfer?.types || []).includes('Files')
     if (!hasFiles) return
+    e.preventDefault()
+    if (!onConsumePendingDrop) e.stopPropagation()
     if (e.dataTransfer) {
       e.dataTransfer.dropEffect = 'copy'
     }
@@ -325,8 +380,10 @@ export default function ShelfModule() {
   }
 
   const handleDragLeave = (e) => {
-    e.preventDefault()
-    e.stopPropagation()
+    if (!onConsumePendingDrop) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
     dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
     if (dragDepthRef.current === 0) {
       setIsDragOver(false)
@@ -334,10 +391,17 @@ export default function ShelfModule() {
   }
 
   const handleDrop = async (e) => {
-    e.preventDefault()
-    e.stopPropagation()
     dragDepthRef.current = 0
     setIsDragOver(false)
+
+    // When hosted inside App.jsx, let App's single authoritative window drop handler process it (avoids double-adding)
+    if (onConsumePendingDrop) {
+      e.preventDefault()
+      return
+    }
+
+    e.preventDefault()
+    e.stopPropagation()
 
     const droppedFiles = Array.from(e.dataTransfer?.files || [])
     if (droppedFiles.length === 0) return
@@ -352,36 +416,7 @@ export default function ShelfModule() {
       })
       .filter(Boolean)
 
-    if (rawPaths.length === 0) {
-      showStatus('Unsupported drop item', 'warn')
-      return
-    }
-
-    const inspectApi = window.api?.shelf?.inspectFiles
-    if (typeof inspectApi !== 'function') {
-      showStatus('File bridge unavailable', 'warn')
-      return
-    }
-
-    setIsBusy(true)
-    try {
-      const res = await inspectApi(rawPaths)
-      if (res?.success && Array.isArray(res.files)) {
-        const validExisting = res.files.filter((item) => item.exists)
-        if (validExisting.length === 0) {
-          showStatus('File unavailable', 'warn')
-        } else {
-          mergeInspectedFiles(validExisting)
-        }
-      } else {
-        showStatus('Could not inspect dropped files', 'warn')
-      }
-    } catch (err) {
-      console.error('Drop handling failed:', err)
-      showStatus('Could not add files', 'warn')
-    } finally {
-      setIsBusy(false)
-    }
+    await ingestDroppedPaths(rawPaths)
   }
 
   const handleBrowseFiles = async (e) => {
@@ -529,6 +564,7 @@ export default function ShelfModule() {
   }
 
   const missingCount = files.filter((f) => !f.exists).length
+  const effectiveDragOver = isDragOver || Boolean(externalDragOver)
 
   return (
     <div
@@ -606,24 +642,24 @@ export default function ShelfModule() {
             <div
               data-testid="shelf-empty-state"
               className={`w-full h-[94px] rounded-2xl border border-dashed px-4 flex items-center justify-between gap-3.5 transition-all duration-200 ${
-                isDragOver
+                effectiveDragOver
                   ? 'bg-sky-500/[0.09] border-sky-400/65 shadow-[inset_0_0_24px_rgba(56,189,248,0.12)]'
                   : 'bg-white/[0.025] border-white/[0.12] hover:border-white/[0.18]'
               }`}
             >
               <div className="flex items-center gap-3 min-w-0">
-                <ShelfEmptyIllustration isDragOver={isDragOver} />
+                <ShelfEmptyIllustration isDragOver={effectiveDragOver} />
 
                 <div className="min-w-0">
                   <div
                     className={`text-[12px] font-semibold leading-snug truncate transition-colors ${
-                      isDragOver ? 'text-sky-300' : 'text-[#E5E7EB]'
+                      effectiveDragOver ? 'text-sky-300' : 'text-[#E5E7EB]'
                     }`}
                   >
-                    {isDragOver ? 'Drop to stage files' : 'Your temporary file shelf'}
+                    {effectiveDragOver ? 'Drop to stage files' : 'Your temporary file shelf'}
                   </div>
                   <div className="text-[10.5px] text-[#9CA3AF] leading-snug mt-0.5 truncate">
-                    {isDragOver
+                    {effectiveDragOver
                       ? 'Original files remain untouched on disk.'
                       : 'Drop files from Explorer to keep them within reach.'}
                   </div>
@@ -806,7 +842,7 @@ export default function ShelfModule() {
         )}
 
         {/* Drag-Over Overlay When Shelf Is Already Populated */}
-        {isDragOver && files.length > 0 && (
+        {effectiveDragOver && files.length > 0 && (
           <div
             data-testid="shelf-drag-overlay"
             className="absolute inset-x-0 top-1.5 bottom-0.5 z-20 rounded-xl bg-[#0B121B]/95 border border-dashed border-sky-400/70 flex flex-col items-center justify-center gap-0.5 pointer-events-none"

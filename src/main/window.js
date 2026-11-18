@@ -2,7 +2,7 @@ import { BrowserWindow, shell, screen } from 'electron'
 import path from 'path'
 import fs from 'fs'
 import { fileURLToPath } from 'url'
-import { initFullscreenDetection } from './fullscreenDetector.js'
+import { initFullscreenDetection, isFullscreenActive } from './fullscreenDetector.js'
 import { getAppSettings } from './settingsStore.js'
 import { closeSettingsWindow } from './settingsWindow.js'
 
@@ -11,6 +11,22 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 export const ISLAND_CONFIG = {
   width: 550,
   height: 308
+}
+
+// Use 'screen-saver' topmost band on Windows so DWM / Snipping Tool overlays never demote
+// Milu behind maximized desktop windows. Genuine fullscreen apps still trigger win.hide().
+export const ISLAND_ALWAYS_ON_TOP_LEVEL = 'screen-saver'
+
+export function applyIslandAlwaysOnTop(win, enabled) {
+  if (!win || win.isDestroyed()) return
+  if (enabled) {
+    win.setAlwaysOnTop(true, ISLAND_ALWAYS_ON_TOP_LEVEL)
+    if (win.isVisible()) {
+      win.moveTop()
+    }
+  } else {
+    win.setAlwaysOnTop(false)
+  }
 }
 
 /**
@@ -82,10 +98,10 @@ export function createIslandWindow() {
     }
   })
 
-  const initialAlwaysOnTop = getAppSettings().alwaysOnTop
+  const initialAlwaysOnTop = Boolean(getAppSettings().alwaysOnTop)
 
-  // Set floating level above standard windows without aggressive screen-saver elevation
-  win.setAlwaysOnTop(initialAlwaysOnTop, 'floating')
+  // Apply topmost level consistently (survives Snipping Tool / DWM overlays on Windows 11)
+  applyIslandAlwaysOnTop(win, initialAlwaysOnTop)
 
   // Initialize in click-through mode from frame 1 so transparent areas never block underlying apps
   win.setIgnoreMouseEvents(true, { forward: true })
@@ -94,20 +110,24 @@ export function createIslandWindow() {
   initFullscreenDetection(win)
 
   win.on('ready-to-show', () => {
+    if (isFullscreenActive()) {
+      console.log('[Window] Skipping initial show() because an external fullscreen app is active')
+      return
+    }
     win.show()
-    win.setAlwaysOnTop(getAppSettings().alwaysOnTop, 'floating')
+    applyIslandAlwaysOnTop(win, Boolean(getAppSettings().alwaysOnTop))
   })
 
   // Ensure window respects always-on-top preference whenever shown or restored
   win.on('show', () => {
     if (!win.isDestroyed()) {
-      win.setAlwaysOnTop(getAppSettings().alwaysOnTop, 'floating')
+      applyIslandAlwaysOnTop(win, Boolean(getAppSettings().alwaysOnTop))
     }
   })
 
   win.on('restore', () => {
     if (!win.isDestroyed()) {
-      win.setAlwaysOnTop(getAppSettings().alwaysOnTop, 'floating')
+      applyIslandAlwaysOnTop(win, Boolean(getAppSettings().alwaysOnTop))
     }
   })
 

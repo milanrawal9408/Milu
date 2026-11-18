@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react'
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import CompanionEyes, { isValidHex } from './components/CompanionEyes.jsx'
 import NotchSilhouette from './components/NotchSilhouette.jsx'
@@ -110,6 +110,12 @@ function NotchAppearanceGlow({ mode = 'subtle' }) {
       />
     </div>
   )
+}
+
+function isExternalFileDrag(e) {
+  const types = e?.dataTransfer?.types
+  if (!types) return false
+  return Array.from(types).includes('Files')
 }
 
 function readInitialAppSettings() {
@@ -349,6 +355,22 @@ export default function App() {
   const isClipboardEnabledRef = useRef(isClipboardEnabled)
   isClipboardEnabledRef.current = isClipboardEnabled
 
+  const isShelfEnabled = enabledModules.shelf === true
+  const isShelfEnabledRef = useRef(isShelfEnabled)
+  isShelfEnabledRef.current = isShelfEnabled
+  const activeModuleRef = useRef(activeModule)
+  activeModuleRef.current = activeModule
+  const visibleModulesRef = useRef(visibleModules)
+  visibleModulesRef.current = visibleModules
+
+  const [isExternalFileDragOver, setIsExternalFileDragOver] = useState(false)
+  const [pendingShelfDrop, setPendingShelfDrop] = useState(null)
+  const pendingShelfDropSeqRef = useRef(0)
+
+  const consumePendingShelfDrop = useCallback((dropId) => {
+    setPendingShelfDrop((prev) => (prev && prev.id === dropId ? null : prev))
+  }, [])
+
   const clearClipboardToast = () => {
     if (clipboardToastTimerRef.current) {
       clearTimeout(clipboardToastTimerRef.current)
@@ -384,6 +406,7 @@ export default function App() {
       clearTimeout(leaveTimeoutRef.current)
       leaveTimeoutRef.current = null
     }
+    setIsExternalFileDragOver(false)
     interactionStateRef.current = 'IDLE'
     isNavigationOpenRef.current = false
     setIsNavigationOpen(false)
@@ -801,6 +824,133 @@ export default function App() {
     }
   }, [])
 
+  // Global OS file-drag coordination: auto-expands Milu and switches to Quick File Shelf
+  // on both dragenter and dragover (handles Windows click-through transitions reliably)
+  // and funnels the drop through a single race-free path with zero double-adding.
+  const handleExternalFileDragRef = useRef(null)
+  handleExternalFileDragRef.current = {
+    onDragEnterOrOver: (e) => {
+      if (!isExternalFileDrag(e)) return
+      if (!isShelfEnabledRef.current) return
+      if (isInitialMountRef.current || isGreetingActiveRef.current) return
+
+      const { insideAny } = checkHitTest(e.clientX, e.clientY)
+      if (!insideAny) {
+        setIsExternalFileDragOver(false)
+        return
+      }
+
+      e.preventDefault()
+      if (e.dataTransfer) {
+        e.dataTransfer.dropEffect = 'copy'
+      }
+
+      isPointerInsideRef.current = true
+      if (leaveTimeoutRef.current) {
+        clearTimeout(leaveTimeoutRef.current)
+        leaveTimeoutRef.current = null
+      }
+
+      setIsExternalFileDragOver(true)
+
+      if (!isNavigationOpenRef.current) {
+        openNavigation()
+      }
+
+      if (activeModuleRef.current !== 'shelf') {
+        const mods = visibleModulesRef.current
+        const curIdx = mods.findIndex((m) => m.id === activeModuleRef.current)
+        const targetIdx = mods.findIndex((m) => m.id === 'shelf')
+        if (targetIdx !== -1) {
+          setDirection(targetIdx >= curIdx ? 1 : -1)
+          activeModuleRef.current = 'shelf'
+          setActiveModule('shelf')
+        }
+      }
+    },
+    onDragLeave: (e) => {
+      if (!isExternalFileDrag(e)) return
+      const leftWindow =
+        !e.relatedTarget &&
+        (e.clientX <= 0 ||
+          e.clientY <= 0 ||
+          e.clientX >= window.innerWidth ||
+          e.clientY >= window.innerHeight)
+      const outsideIsland = !checkHitTest(e.clientX, e.clientY).insideAny
+      if (leftWindow || outsideIsland) {
+        setIsExternalFileDragOver(false)
+        if (leftWindow) {
+          handlePointerLeave()
+        }
+      }
+    },
+    onDrop: (e) => {
+      setIsExternalFileDragOver(false)
+      if (!isExternalFileDrag(e)) return
+      if (!isShelfEnabledRef.current) return
+      if (isInitialMountRef.current || isGreetingActiveRef.current) return
+
+      const { insideAny } = checkHitTest(e.clientX, e.clientY)
+      if (!insideAny && !isNavigationOpenRef.current) return
+
+      e.preventDefault()
+
+      // Must read File paths synchronously before Chromium clears dataTransfer
+      const droppedFiles = Array.from(e.dataTransfer?.files || [])
+      if (droppedFiles.length === 0) return
+
+      const getPath = window.api?.shelf?.getPathForFile
+      const rawPaths = droppedFiles
+        .map((f) => {
+          const resolved = typeof getPath === 'function' ? getPath(f) : ''
+          if (resolved) return resolved
+          if (typeof f.path === 'string' && f.path) return f.path
+          return ''
+        })
+        .filter(Boolean)
+
+      if (!isNavigationOpenRef.current) {
+        openNavigation()
+      }
+      if (activeModuleRef.current !== 'shelf') {
+        activeModuleRef.current = 'shelf'
+        setActiveModule('shelf')
+      }
+
+      pendingShelfDropSeqRef.current += 1
+      setPendingShelfDrop({
+        id: pendingShelfDropSeqRef.current,
+        paths: rawPaths,
+        fileCount: droppedFiles.length
+      })
+    },
+    onDragEnd: () => {
+      setIsExternalFileDragOver(false)
+    }
+  }
+
+  useEffect(() => {
+    const onDragEnter = (e) => handleExternalFileDragRef.current?.onDragEnterOrOver(e)
+    const onDragOver = (e) => handleExternalFileDragRef.current?.onDragEnterOrOver(e)
+    const onDragLeave = (e) => handleExternalFileDragRef.current?.onDragLeave(e)
+    const onDrop = (e) => handleExternalFileDragRef.current?.onDrop(e)
+    const onDragEnd = () => handleExternalFileDragRef.current?.onDragEnd()
+
+    window.addEventListener('dragenter', onDragEnter)
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('dragleave', onDragLeave)
+    window.addEventListener('drop', onDrop)
+    window.addEventListener('dragend', onDragEnd)
+
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter)
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('dragleave', onDragLeave)
+      window.removeEventListener('drop', onDrop)
+      window.removeEventListener('dragend', onDragEnd)
+    }
+  }, [])
+
   // Toggle navigation panel on direct click of the compact island
   const handleClickCompact = (e) => {
     e.stopPropagation()
@@ -874,7 +1024,13 @@ export default function App() {
       case 'water':
         return <WaterModule />
       case 'shelf':
-        return <ShelfModule />
+        return (
+          <ShelfModule
+            externalDragOver={isExternalFileDragOver}
+            pendingDrop={pendingShelfDrop}
+            onConsumePendingDrop={consumePendingShelfDrop}
+          />
+        )
       case 'clipboard':
         return <ClipboardModule />
       default:

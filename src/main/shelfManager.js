@@ -226,6 +226,7 @@ function resolveClipboardHelperPath() {
   const candidates = [
     path.join(process.cwd(), 'resources/clipboard-helper.exe'),
     path.join(app.getAppPath(), 'resources/clipboard-helper.exe'),
+    path.join(process.resourcesPath, 'resources', 'clipboard-helper.exe'),
     path.join(process.resourcesPath, 'clipboard-helper.exe'),
     path.join(__dirname, '../../resources/clipboard-helper.exe')
   ]
