@@ -163,5 +163,26 @@ contextBridge.exposeInMainWorld('api', {
         ipcRenderer.removeListener('clipboard:pause-changed', listener)
       }
     }
+  },
+
+  // System Monitor telemetry bridge (on-demand sampling, zero background CPU)
+  system: {
+    getSnapshot: () => ipcRenderer.invoke('system:get-snapshot'),
+    startMonitoring: () => ipcRenderer.invoke('system:start-monitoring'),
+    stopMonitoring: () => ipcRenderer.invoke('system:stop-monitoring'),
+    onMetricsUpdated: (callback) => {
+      if (typeof callback !== 'function') return () => {}
+      const listener = (_event, metrics) => callback(metrics)
+      ipcRenderer.on('system:metrics-updated', listener)
+      return () => {
+        ipcRenderer.removeListener('system:metrics-updated', listener)
+      }
+    }
+  },
+
+  // Clock & Weather bridge (Open-Meteo, free, zero API key)
+  weather: {
+    searchCities: (query) => ipcRenderer.invoke('weather:search-cities', query),
+    getWeather: (params) => ipcRenderer.invoke('weather:get-weather', params)
   }
 })

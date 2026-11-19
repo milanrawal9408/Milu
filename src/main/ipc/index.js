@@ -44,6 +44,16 @@ import {
   clearAllClipboardHistory,
   openClipboardUrl
 } from '../clipboardManager.js'
+import {
+  initSystemMonitor,
+  getSystemSnapshot,
+  startSystemMonitoring,
+  stopSystemMonitoring
+} from '../systemMonitor.js'
+import {
+  searchCities,
+  getWeather
+} from '../weatherService.js'
 import { BrowserWindow } from 'electron'
 
 let hasGreetingPlayedInSession = false
@@ -223,6 +233,9 @@ export function registerIpcHandlers(ipcMain, getWindow) {
     }
     const next = updateAppSettings(patch)
     syncClipboardMonitoring(Boolean(next.enabledModules?.clipboard))
+    if (next.enabledModules?.system === false) {
+      stopSystemMonitoring(true)
+    }
     const win = getWindow()
     if (win && !win.isDestroyed() && typeof patch.alwaysOnTop === 'boolean') {
       applyIslandAlwaysOnTop(win, next.alwaysOnTop)
@@ -233,6 +246,9 @@ export function registerIpcHandlers(ipcMain, getWindow) {
   ipcMain.handle('settings:reset-defaults', () => {
     const next = resetAppSettingsToDefaults()
     syncClipboardMonitoring(Boolean(next.enabledModules?.clipboard))
+    if (next.enabledModules?.system === false) {
+      stopSystemMonitoring(true)
+    }
     const win = getWindow()
     if (win && !win.isDestroyed()) {
       applyIslandAlwaysOnTop(win, next.alwaysOnTop)
@@ -246,6 +262,9 @@ export function registerIpcHandlers(ipcMain, getWindow) {
     if (key in sanitizedKeys) {
       const next = updateAppSettings({ [key]: value })
       syncClipboardMonitoring(Boolean(next.enabledModules?.clipboard))
+      if (next.enabledModules?.system === false) {
+        stopSystemMonitoring(true)
+      }
       const win = getWindow()
       if (win && !win.isDestroyed() && key === 'alwaysOnTop') {
         applyIslandAlwaysOnTop(win, next.alwaysOnTop)
@@ -280,6 +299,9 @@ export function registerIpcHandlers(ipcMain, getWindow) {
     if (key in sanitizedKeys) {
       const next = updateAppSettings({ [key]: value })
       syncClipboardMonitoring(Boolean(next.enabledModules?.clipboard))
+      if (next.enabledModules?.system === false) {
+        stopSystemMonitoring(true)
+      }
     } else {
       const raw = readRawSettingsFile()
       raw[key] = value
@@ -627,8 +649,10 @@ export function registerIpcHandlers(ipcMain, getWindow) {
   // Universal Clipboard Handlers (opt-in monitoring managed strictly in main)
   // =========================================================================
   syncClipboardMonitoring(Boolean(getAppSettings().enabledModules?.clipboard))
+  initSystemMonitor(getWindow)
   app.on('before-quit', () => {
     stopClipboardMonitoring()
+    stopSystemMonitoring(true)
     try {
       if (getAppSettings().clipboardAutoClearOnQuit === true) {
         clearUnpinnedClipboardItems({ silent: true })
@@ -677,5 +701,31 @@ export function registerIpcHandlers(ipcMain, getWindow) {
 
   ipcMain.handle('clipboard:open-url', async (_event, url) => {
     return await openClipboardUrl(url)
+  })
+
+  // =========================================================================
+  // System Monitor Handlers (on-demand telemetry, zero background CPU)
+  // =========================================================================
+  ipcMain.handle('system:get-snapshot', async () => {
+    return await getSystemSnapshot()
+  })
+
+  ipcMain.handle('system:start-monitoring', () => {
+    return startSystemMonitoring()
+  })
+
+  ipcMain.handle('system:stop-monitoring', () => {
+    return stopSystemMonitoring()
+  })
+
+  // =========================================================================
+  // Clock & Weather Handlers (Open-Meteo, zero API key, free)
+  // =========================================================================
+  ipcMain.handle('weather:search-cities', async (_event, query) => {
+    return await searchCities(query)
+  })
+
+  ipcMain.handle('weather:get-weather', async (_event, params) => {
+    return await getWeather(params)
   })
 }

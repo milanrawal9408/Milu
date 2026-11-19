@@ -9,6 +9,9 @@ import {
   Droplets,
   FolderDown,
   ClipboardList,
+  Activity,
+  CloudSun,
+  CalendarDays,
   Settings
 } from 'lucide-react'
 
@@ -18,7 +21,10 @@ export const MODULES = [
   { id: 'todo', label: 'Tasks', icon: CheckSquare },
   { id: 'water', label: 'Water', icon: Droplets },
   { id: 'shelf', label: 'Shelf', icon: FolderDown },
-  { id: 'clipboard', label: 'Clipboard', icon: ClipboardList }
+  { id: 'clipboard', label: 'Clipboard', icon: ClipboardList },
+  { id: 'system', label: 'System', icon: Activity },
+  { id: 'weather', label: 'Weather', icon: CloudSun },
+  { id: 'calendar', label: 'Calendar', icon: CalendarDays }
 ]
 
 export default function IslandNavBar({

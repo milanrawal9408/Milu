@@ -9,11 +9,16 @@ import TodoModule from './components/modules/TodoModule.jsx'
 import WaterModule from './components/modules/WaterModule.jsx'
 import ShelfModule from './components/modules/ShelfModule.jsx'
 import ClipboardModule from './components/modules/ClipboardModule.jsx'
+import SystemModule from './components/modules/SystemModule.jsx'
+import WeatherModule from './components/modules/WeatherModule.jsx'
+import CalendarModule from './components/modules/CalendarModule.jsx'
 import CompactAmbientGlow from './components/CompactAmbientGlow.jsx'
 import CompactNowPlaying from './components/CompactNowPlaying.jsx'
 import CompactClipboardToast from './components/CompactClipboardToast.jsx'
+import CompactCalendarAlert from './components/CompactCalendarAlert.jsx'
 import GreetingView from './components/GreetingView.jsx'
 import CompactPomodoroCountdown from './components/CompactPomodoroCountdown.jsx'
+import { playCalendarChime } from './utils/calendarSound.js'
 import { useStartupGreeting } from './hooks/useStartupGreeting.js'
 import { useMediaSession } from './hooks/useMediaSession.js'
 import { usePomodoroFinalCountdown } from './hooks/usePomodoro.js'
@@ -116,6 +121,20 @@ function isExternalFileDrag(e) {
   const types = e?.dataTransfer?.types
   if (!types) return false
   return Array.from(types).includes('Files')
+}
+
+function parseEventTime(timeStr) {
+  if (!timeStr || typeof timeStr !== 'string') return null
+  const match = timeStr.trim().match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i)
+  if (!match) return null
+  let h = parseInt(match[1], 10)
+  const m = parseInt(match[2], 10)
+  const ampm = match[3] ? match[3].toUpperCase() : null
+
+  if (ampm === 'PM' && h < 12) h += 12
+  if (ampm === 'AM' && h === 12) h = 0
+
+  return { hour: h, minute: m }
 }
 
 function readInitialAppSettings() {
@@ -309,6 +328,10 @@ export default function App() {
           localStorage.removeItem('milu_pomodoro_completed')
           localStorage.removeItem('milu_pomodoro_state')
           pomodoroService.reset()
+        } else if (moduleId === 'weather') {
+          localStorage.removeItem('milu_weather_config_v1')
+        } else if (moduleId === 'calendar') {
+          localStorage.removeItem('milu_calendar_events_v1')
         }
       } catch {}
       setModuleResetVersion((v) => v + 1)
@@ -379,6 +402,43 @@ export default function App() {
     setClipboardToast(null)
   }
 
+  const CALENDAR_ALERT_DURATION_MS = 20000
+  const [calendarAlert, setCalendarAlert] = useState(null)
+  const calendarAlertTimerRef = useRef(null)
+  const triggeredCalendarEventsRef = useRef(new Set())
+  const isCalendarEnabled = enabledModules.calendar === true
+  const isCalendarEnabledRef = useRef(isCalendarEnabled)
+  isCalendarEnabledRef.current = isCalendarEnabled
+
+  const clearCalendarAlert = () => {
+    if (calendarAlertTimerRef.current) {
+      clearTimeout(calendarAlertTimerRef.current)
+      calendarAlertTimerRef.current = null
+    }
+    setCalendarAlert(null)
+  }
+
+  const triggerCalendarAlert = (evt) => {
+    if (calendarAlertTimerRef.current) {
+      clearTimeout(calendarAlertTimerRef.current)
+      calendarAlertTimerRef.current = null
+    }
+    setCalendarAlert(evt)
+    if (bootSettings.notificationsEnabled !== false) {
+      playCalendarChime()
+    }
+    calendarAlertTimerRef.current = setTimeout(() => {
+      calendarAlertTimerRef.current = null
+      setCalendarAlert(null)
+    }, CALENDAR_ALERT_DURATION_MS)
+  }
+
+  const handleOpenCalendarFromAlert = () => {
+    setActiveModule('calendar')
+    setIsNavigationOpen(true)
+    clearCalendarAlert()
+  }
+
   // Unified navigation open & close actions with synchronous ref and native IPC synchronization
   const openNavigation = () => {
     if (openTimeoutRef.current) {
@@ -390,6 +450,7 @@ export default function App() {
       leaveTimeoutRef.current = null
     }
     clearClipboardToast()
+    clearCalendarAlert()
     interactionStateRef.current = 'EXPANDED'
     isNavigationOpenRef.current = true
     setIsNavigationOpen(true)
@@ -493,6 +554,58 @@ export default function App() {
     }
   }, [isNavigationOpen, isClipboardEnabled])
 
+  // Dismiss active calendar alert when expanding island or disabling Calendar
+  useEffect(() => {
+    if (isNavigationOpen || !isCalendarEnabled) {
+      clearCalendarAlert()
+    }
+  }, [isNavigationOpen, isCalendarEnabled])
+
+  // Background interval check for scheduled calendar events (runs even when compact/idle or viewing other modules)
+  useEffect(() => {
+    if (!isCalendarEnabled) return
+
+    const checkScheduledCalendarEvents = () => {
+      try {
+        const raw = localStorage.getItem('milu_calendar_events_v1')
+        if (!raw) return
+        const parsed = JSON.parse(raw)
+        if (!parsed || typeof parsed !== 'object') return
+
+        const now = new Date()
+        const y = String(now.getFullYear())
+        const m = String(now.getMonth() + 1).padStart(2, '0')
+        const d = String(now.getDate()).padStart(2, '0')
+        const todayKey = `${y}-${m}-${d}`
+
+        const todayEvents = Array.isArray(parsed[todayKey]) ? parsed[todayKey] : []
+        if (todayEvents.length === 0) return
+
+        const currentHour = now.getHours()
+        const currentMinute = now.getMinutes()
+
+        for (const evt of todayEvents) {
+          if (!evt || !evt.time || evt.isAllDay) continue
+          if (triggeredCalendarEventsRef.current.has(evt.id)) continue
+
+          const parsedTime = parseEventTime(evt.time)
+          if (!parsedTime) continue
+
+          if (parsedTime.hour === currentHour && parsedTime.minute === currentMinute) {
+            triggeredCalendarEventsRef.current.add(evt.id)
+            triggerCalendarAlert(evt)
+            break
+          }
+        }
+      } catch {}
+    }
+
+    const interval = setInterval(checkScheduledCalendarEvents, 2500)
+    checkScheduledCalendarEvents()
+
+    return () => clearInterval(interval)
+  }, [isCalendarEnabled])
+
   // Compact Pomodoro final 10-second countdown triggers ONLY when:
   // - Island is not expanded (!isNavigationOpen)
   // - Startup greeting has finished (!isGreetingActive && hasGreetingCompleted)
@@ -504,13 +617,23 @@ export default function App() {
     hasGreetingCompleted &&
     isPomodoroFinalCountdown
 
-  // Transient compact Clipboard "Copied" toast (priority 2: below Pomodoro final-10s, above Music Now Playing)
+  // High-urgency scheduled Calendar event reminder (priority below Pomodoro 10s, above Clipboard toast & Music)
+  const showCompactCalendarAlert =
+    !isNavigationOpen &&
+    !isGreetingActive &&
+    hasGreetingCompleted &&
+    isCalendarEnabled &&
+    !showCompactPomodoro &&
+    calendarAlert !== null
+
+  // Transient compact Clipboard "Copied" toast (priority below Pomodoro & Calendar Alert)
   const showCompactClipboardToast =
     !isNavigationOpen &&
     !isGreetingActive &&
     hasGreetingCompleted &&
     isClipboardEnabled &&
     !showCompactPomodoro &&
+    !showCompactCalendarAlert &&
     clipboardToast !== null
 
   // Now Playing in compact island shows ONLY when:
@@ -525,15 +648,19 @@ export default function App() {
     hasGreetingCompleted &&
     hasMedia &&
     isPlaying &&
-    !isMuted
+    !isMuted &&
+    !showCompactCalendarAlert &&
+    !showCompactClipboardToast
 
   const compactIslandWidth = isGreetingWider
     ? GREETING_WIDTH
     : showCompactPomodoro
       ? COMPACT_WIDTH
-      : showCompactNowPlaying
+      : showCompactCalendarAlert
         ? NOW_PLAYING_WIDTH
-        : COMPACT_WIDTH
+        : showCompactNowPlaying
+          ? NOW_PLAYING_WIDTH
+          : COMPACT_WIDTH
 
   // Test & Inspection Hooks
   useEffect(() => {
@@ -558,6 +685,9 @@ export default function App() {
     window.__MILU_SHOW_COMPACT_POMODORO = showCompactPomodoro
     window.__MILU_SHOW_COMPACT_CLIPBOARD_TOAST = showCompactClipboardToast
     window.__MILU_CLIPBOARD_TOAST = clipboardToast
+    window.__MILU_SHOW_COMPACT_CALENDAR_ALERT = showCompactCalendarAlert
+    window.__MILU_CALENDAR_ALERT = calendarAlert
+    window.__MILU_TRIGGER_CALENDAR_ALERT = triggerCalendarAlert
     window.__MILU_GET_POMODORO_SNAPSHOT = () => pomodoroService.getSnapshot()
     window.__MILU_POMODORO_REMAINING = pomodoroService.getSnapshot().remainingSeconds
     window.__MILU_POMODORO_STATUS = pomodoroService.getSnapshot().status
@@ -582,6 +712,8 @@ export default function App() {
     isMuted,
     showCompactNowPlaying,
     showCompactPomodoro,
+    showCompactCalendarAlert,
+    calendarAlert,
     showCompactClipboardToast,
     clipboardToast,
     compactIslandWidth,
@@ -955,6 +1087,10 @@ export default function App() {
   const handleClickCompact = (e) => {
     e.stopPropagation()
     if (isGreetingActiveRef.current) return
+    if (calendarAlert) {
+      handleOpenCalendarFromAlert()
+      return
+    }
     if (isNavigationOpenRef.current) {
       closeNavigation()
     } else {
@@ -1033,6 +1169,12 @@ export default function App() {
         )
       case 'clipboard':
         return <ClipboardModule />
+      case 'system':
+        return <SystemModule />
+      case 'weather':
+        return <WeatherModule />
+      case 'calendar':
+        return <CalendarModule />
       default:
         return <MusicModule eyeColor={eyeColor} />
     }
@@ -1074,10 +1216,10 @@ export default function App() {
           animateWidth={true}
         />
 
-        {/* Ambient Aurora Lighting along bottom interior edge (active when greeting view is not displaying its own gradient) */}
+        {/* Ambient Aurora Lighting along bottom interior edge */}
         <CompactAmbientGlow
           isNavigationOpen={isNavigationOpen}
-          enabled={auroraEnabled && !showGreetingText}
+          enabled={auroraEnabled}
         />
 
         {/* Compact Island Content: Greeting, Compact Now Playing, or Living Companion */}
@@ -1121,6 +1263,24 @@ export default function App() {
                 <CompactPomodoroCountdown
                   eyeColor={eyeColor}
                   isHovered={isCompactHovered && !isNavigationOpen}
+                />
+              </motion.div>
+            ) : showCompactCalendarAlert ? (
+              <motion.div
+                key="compact-calendar-alert"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="w-full h-full flex items-center justify-center"
+              >
+                <CompactCalendarAlert
+                  eyeColor={eyeColor}
+                  isHovered={isCompactHovered && !isNavigationOpen}
+                  companionEnabled={companionEnabled}
+                  isPaused={!companionAnimations}
+                  item={calendarAlert}
+                  onClick={handleOpenCalendarFromAlert}
                 />
               </motion.div>
             ) : showCompactClipboardToast ? (

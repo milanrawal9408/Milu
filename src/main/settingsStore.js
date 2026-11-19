@@ -2,7 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { app, BrowserWindow } from 'electron'
 
-export const MODULE_IDS = ['music', 'pomodoro', 'todo', 'water', 'shelf', 'clipboard']
+export const MODULE_IDS = ['music', 'pomodoro', 'todo', 'water', 'shelf', 'clipboard', 'system', 'weather', 'calendar']
 
 export const DEFAULT_APP_SETTINGS = {
   appearanceMode: 'subtle', // 'subtle' | 'gradient'
@@ -15,7 +15,10 @@ export const DEFAULT_APP_SETTINGS = {
     todo: true,
     water: true,
     shelf: true,
-    clipboard: false
+    clipboard: false,
+    system: false,
+    weather: false,
+    calendar: false
   },
   hoverToExpand: true,
   alwaysOnTop: true,

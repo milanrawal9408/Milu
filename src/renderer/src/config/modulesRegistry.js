@@ -1,4 +1,4 @@
-import { Music2, Timer, CheckSquare, Droplets, FolderDown, ClipboardList } from 'lucide-react'
+import { Music2, Timer, CheckSquare, Droplets, FolderDown, ClipboardList, Activity, CloudSun, CalendarDays } from 'lucide-react'
 import { hexToRgb, isValidHex } from '../components/CompanionEyes.jsx'
 
 export const DEFAULT_ACCENT_COLOR = '#38bdf8'
@@ -64,6 +64,27 @@ export const MODULES_REGISTRY = [
     label: 'Clipboard',
     description: 'Opt-in local history for copied text and images with search and pinning.',
     icon: ClipboardList,
+    defaultEnabled: false
+  },
+  {
+    id: 'system',
+    label: 'System Monitor',
+    description: 'Real-time CPU, RAM, disk, battery, and uptime telemetry with zero overhead.',
+    icon: Activity,
+    defaultEnabled: false
+  },
+  {
+    id: 'weather',
+    label: 'Clock & Weather',
+    description: 'Live clock and local weather forecast powered by Open-Meteo.',
+    icon: CloudSun,
+    defaultEnabled: false
+  },
+  {
+    id: 'calendar',
+    label: 'Calendar',
+    description: 'Local-first month calendar and daily agenda planner with event tracking.',
+    icon: CalendarDays,
     defaultEnabled: false
   }
 ]

@@ -1163,6 +1163,16 @@ export default function SettingsWindowApp() {
                     id: 'clipboard',
                     title: 'Clear Clipboard History',
                     desc: 'Removes all saved clipboard text and image entries, including pinned items.'
+                  },
+                  {
+                    id: 'weather',
+                    title: 'Reset Clock & Weather Data',
+                    desc: 'Removes saved city location, clock format, and cached weather forecast.'
+                  },
+                  {
+                    id: 'calendar',
+                    title: 'Clear Calendar Events',
+                    desc: 'Removes all saved calendar events and agenda notes.'
                   }
                 ].map((entry) => {
                   const confirmKey = `clear-${entry.id}`
