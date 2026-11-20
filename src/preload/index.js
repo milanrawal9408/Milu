@@ -184,5 +184,49 @@ contextBridge.exposeInMainWorld('api', {
   weather: {
     searchCities: (query) => ipcRenderer.invoke('weather:search-cities', query),
     getWeather: (params) => ipcRenderer.invoke('weather:get-weather', params)
+  },
+
+  // Hardware Awareness & Interactive Companion-Colored HUD bridge
+  hud: {
+    getState: () => ipcRenderer.invoke('hud:get-state'),
+    setVolume: (level) => ipcRenderer.invoke('hud:set-volume', level),
+    toggleMute: () => ipcRenderer.invoke('hud:toggle-mute'),
+    setBrightness: (level) => ipcRenderer.invoke('hud:set-brightness', level),
+    onVolumeChanged: (callback) => {
+      if (typeof callback !== 'function') return () => {}
+      const listener = (_event, payload) => callback(payload)
+      ipcRenderer.on('hud:volume-changed', listener)
+      return () => ipcRenderer.removeListener('hud:volume-changed', listener)
+    },
+    onBrightnessChanged: (callback) => {
+      if (typeof callback !== 'function') return () => {}
+      const listener = (_event, payload) => callback(payload)
+      ipcRenderer.on('hud:brightness-changed', listener)
+      return () => ipcRenderer.removeListener('hud:brightness-changed', listener)
+    },
+    onConnectivityChanged: (callback) => {
+      if (typeof callback !== 'function') return () => {}
+      const listener = (_event, payload) => callback(payload)
+      ipcRenderer.on('hud:connectivity-changed', listener)
+      return () => ipcRenderer.removeListener('hud:connectivity-changed', listener)
+    },
+    onBluetoothDeviceConnected: (callback) => {
+      if (typeof callback !== 'function') return () => {}
+      const listener = (_event, payload) => callback(payload)
+      ipcRenderer.on('hud:bluetooth-device-connected', listener)
+      return () => ipcRenderer.removeListener('hud:bluetooth-device-connected', listener)
+    },
+    onBluetoothBatteryUpdated: (callback) => {
+      if (typeof callback !== 'function') return () => {}
+      const listener = (_event, payload) => callback(payload)
+      ipcRenderer.on('hud:bluetooth-battery-updated', listener)
+      return () => ipcRenderer.removeListener('hud:bluetooth-battery-updated', listener)
+    },
+    onSystemToggle: (callback) => {
+      if (typeof callback !== 'function') return () => {}
+      const listener = (_event, payload) => callback(payload)
+      ipcRenderer.on('hud:system-toggle', listener)
+      return () => ipcRenderer.removeListener('hud:system-toggle', listener)
+    }
   }
 })

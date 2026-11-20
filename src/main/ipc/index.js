@@ -54,6 +54,14 @@ import {
   searchCities,
   getWeather
 } from '../weatherService.js'
+import {
+  initHardwareHud,
+  stopHardwareHud,
+  setMasterVolume,
+  toggleMasterMute,
+  setScreenBrightness,
+  getHardwareHudState
+} from '../hardwareHudManager.js'
 import { BrowserWindow } from 'electron'
 
 let hasGreetingPlayedInSession = false
@@ -70,7 +78,7 @@ export function resetIslandExpandedState(win = null) {
   }
   if (win && !win.isDestroyed()) {
     try {
-      win.setIgnoreMouseEvents(true, { forward: true })
+      win.setIgnoreMouseEvents(true)
     } catch {}
     if (win.webContents) {
       try {
@@ -380,39 +388,76 @@ export function registerIpcHandlers(ipcMain, getWindow) {
     return win && !win.isDestroyed() ? win.getBounds() : null
   })
 
-  // Dynamic mouse hit-testing & click-through management
+  // Dynamic mouse hit-testing, proximity detection & click-through management
   let isExpanded = false
   let isNativeDialogOpen = false
-  let cursorReconcileInterval = null
+  let cursorMonitorInterval = null
   let outsideCount = 0
-  let currentNativeIgnore = true
+  let currentRequestedIgnore = true
+  let lastAppliedIgnore = null
+  let lastAppliedForward = null
 
-  function setNativeIgnore(win, ignore) {
+  /**
+   * Applies native mouse click-through state to the BrowserWindow.
+   * Strictly caches the last applied (ignore, forward) pair so win.setIgnoreMouseEvents
+   * is ONLY called when the state actually changes, eliminating redundant IPC thrashing.
+   * Calling win.setIgnoreMouseEvents(true) without { forward: true } completely removes
+   * the Windows WH_MOUSE_LL low-level mouse hook, preventing 3D game camera snapping and stutter.
+   */
+  function applyNativeIgnore(win, ignore, forward = false) {
     if (!win || win.isDestroyed()) return
-    if (currentNativeIgnore === ignore) return
-    currentNativeIgnore = ignore
-    if (ignore) {
-      win.setIgnoreMouseEvents(true, { forward: true })
-    } else {
-      win.setIgnoreMouseEvents(false)
+    const targetIgnore = Boolean(ignore)
+    const targetForward = targetIgnore ? Boolean(forward) : false
+
+    if (lastAppliedIgnore === targetIgnore && lastAppliedForward === targetForward) {
+      return
+    }
+
+    lastAppliedIgnore = targetIgnore
+    lastAppliedForward = targetForward
+
+    try {
+      if (targetIgnore) {
+        if (targetForward) {
+          win.setIgnoreMouseEvents(true, { forward: true })
+        } else {
+          win.setIgnoreMouseEvents(true)
+        }
+      } else {
+        win.setIgnoreMouseEvents(false)
+      }
+    } catch (err) {
+      console.error('[Window] setIgnoreMouseEvents error:', err)
     }
   }
 
-  function stopReconcileTimer() {
-    if (cursorReconcileInterval) {
-      clearInterval(cursorReconcileInterval)
-      cursorReconcileInterval = null
-    }
-    outsideCount = 0
+  function isCursorInIslandProximity(cursor, bounds) {
+    const localX = cursor.x - bounds.x
+    const localY = cursor.y - bounds.y
+    const notchCenterX = bounds.width / 2
+    const diffX = Math.abs(localX - notchCenterX)
+
+    const mediaState = getLatestMediaState()
+    const isNowPlayingActive =
+      mediaState &&
+      mediaState.hasMedia &&
+      mediaState.status === 'playing' &&
+      !mediaState.isMuted
+    const compactHalfWidth = isNowPlayingActive ? 146 : 122
+    const islandBottom = 48
+
+    // Generous bounding box: y <= islandBottom + 40 and within islandLeft - 40 to islandRight + 40
+    return localY <= islandBottom + 40 && diffX <= compactHalfWidth + 40
   }
 
   function resetExpandedState(targetWin = null) {
     const w = targetWin || getWindow()
     const wasExpanded = isExpanded
     isExpanded = false
-    stopReconcileTimer()
+    currentRequestedIgnore = true
+    outsideCount = 0
     if (w && !w.isDestroyed()) {
-      setNativeIgnore(w, true)
+      applyNativeIgnore(w, true, false)
       if (wasExpanded && w.webContents) {
         try {
           w.webContents.send('island:request-collapse')
@@ -422,49 +467,102 @@ export function registerIpcHandlers(ipcMain, getWindow) {
   }
   resetExpandedStateHandler = resetExpandedState
 
-  function startReconcileTimer(win) {
-    stopReconcileTimer()
-    cursorReconcileInterval = setInterval(() => {
-      if (!win || win.isDestroyed() || !isExpanded) {
-        stopReconcileTimer()
-        return
-      }
+  /**
+   * Lightweight cursor monitor (~60ms tick) that checks physical cursor position.
+   * When collapsed:
+   *  - If cursor is near top island: enables { forward: true } so hover-to-expand is immediate.
+   *  - If cursor is outside top zone (gaming, typing, desktop): disables { forward: true },
+   *    completely unhooking WH_MOUSE_LL.
+   * When expanded:
+   *  - Checks if cursor left the expanded panel for >= 360ms to trigger auto-collapse.
+   */
+  function startCursorMonitor() {
+    if (cursorMonitorInterval) return
+    cursorMonitorInterval = setInterval(() => {
+      const win = getWindow()
+      if (!win || win.isDestroyed()) return
+
       if (!win.isVisible() || isFullscreenActive()) {
-        resetExpandedState(win)
+        if (isExpanded) {
+          resetExpandedState(win)
+        }
+        applyNativeIgnore(win, true, false)
         return
       }
+
       if (isNativeDialogOpen) {
         outsideCount = 0
         return
       }
+
+      let cursor
+      let bounds
       try {
-        const cursor = screen.getCursorScreenPoint()
-        const bounds = win.getBounds()
-        const localX = cursor.x - bounds.x
-        const localY = cursor.y - bounds.y
-        const diffX = Math.abs(localX - bounds.width / 2)
+        cursor = screen.getCursorScreenPoint()
+        bounds = win.getBounds()
+      } catch {
+        return
+      }
 
-        // Expanded panel interactive area: generous bounds covering panel (462x200px) and bottom nav bar with tolerance for DPI scaling
+      const localX = cursor.x - bounds.x
+      const localY = cursor.y - bounds.y
+      const notchCenterX = bounds.width / 2
+      const diffX = Math.abs(localX - notchCenterX)
+
+      if (isExpanded) {
         const insideExpanded = localY >= -20 && localY <= 258 && diffX <= 275
-
         if (insideExpanded) {
           outsideCount = 0
         } else {
           outsideCount++
           if (outsideCount >= 6) {
-            // Cursor physically verified outside expanded panel for >= 360ms: trigger collapse & restore click-through
             resetExpandedState(win)
           }
         }
-      } catch {
-        stopReconcileTimer()
+        applyNativeIgnore(win, false, false)
+      } else {
+        outsideCount = 0
+        if (!currentRequestedIgnore) {
+          // Renderer requested mouse interaction (e.g. mouse dwelling/clicking inside compact pill)
+          applyNativeIgnore(win, false, false)
+        } else {
+          // Click-through mode: engage forward only when cursor enters top island zone
+          const insideProximity = isCursorInIslandProximity(cursor, bounds)
+          applyNativeIgnore(win, true, insideProximity)
+        }
       }
     }, 60)
   }
 
+  function stopCursorMonitor() {
+    if (cursorMonitorInterval) {
+      clearInterval(cursorMonitorInterval)
+      cursorMonitorInterval = null
+    }
+    outsideCount = 0
+  }
+
+  // Start continuous lightweight cursor monitor
+  startCursorMonitor()
+  app.on('before-quit', stopCursorMonitor)
+
   ipcMain.on('island:set-ignore-mouse-events', (event, ignore) => {
     const win = getWindow()
-    setNativeIgnore(win, ignore)
+    currentRequestedIgnore = Boolean(ignore)
+    if (!currentRequestedIgnore) {
+      applyNativeIgnore(win, false, false)
+    } else {
+      if (win && !win.isDestroyed()) {
+        try {
+          const cursor = screen.getCursorScreenPoint()
+          const bounds = win.getBounds()
+          const insideProximity = isCursorInIslandProximity(cursor, bounds)
+          applyNativeIgnore(win, true, insideProximity)
+        } catch {
+          applyNativeIgnore(win, true, false)
+        }
+      }
+    }
   })
 
   ipcMain.on('island:set-expanded', (event, expanded) => {
@@ -474,13 +572,19 @@ export function registerIpcHandlers(ipcMain, getWindow) {
       resetExpandedState(win)
       return
     }
-    isExpanded = expanded
-    if (expanded) {
-      setNativeIgnore(win, false)
-      startReconcileTimer(win)
+    isExpanded = Boolean(expanded)
+    currentRequestedIgnore = !isExpanded
+    if (isExpanded) {
+      applyNativeIgnore(win, false, false)
     } else {
-      stopReconcileTimer()
-      setNativeIgnore(win, true)
+      try {
+        const cursor = screen.getCursorScreenPoint()
+        const bounds = win.getBounds()
+        const insideProximity = isCursorInIslandProximity(cursor, bounds)
+        applyNativeIgnore(win, true, insideProximity)
+      } catch {
+        applyNativeIgnore(win, true, false)
+      }
     }
   })
 
@@ -650,9 +754,11 @@ export function registerIpcHandlers(ipcMain, getWindow) {
   // =========================================================================
   syncClipboardMonitoring(Boolean(getAppSettings().enabledModules?.clipboard))
   initSystemMonitor(getWindow)
+  initHardwareHud(getWindow)
   app.on('before-quit', () => {
     stopClipboardMonitoring()
     stopSystemMonitoring(true)
+    stopHardwareHud()
     try {
       if (getAppSettings().clipboardAutoClearOnQuit === true) {
         clearUnpinnedClipboardItems({ silent: true })
@@ -727,5 +833,26 @@ export function registerIpcHandlers(ipcMain, getWindow) {
 
   ipcMain.handle('weather:get-weather', async (_event, params) => {
     return await getWeather(params)
+  })
+
+  // =========================================================================
+  // Hardware Awareness & Interactive HUD Handlers (Volume, Brightness, Bluetooth, Wi-Fi)
+  // =========================================================================
+  ipcMain.handle('hud:get-state', () => {
+    return getHardwareHudState()
+  })
+
+  ipcMain.handle('hud:set-volume', (_event, level) => {
+    setMasterVolume(level)
+    return { success: true }
+  })
+
+  ipcMain.handle('hud:toggle-mute', () => {
+    return toggleMasterMute()
+  })
+
+  ipcMain.handle('hud:set-brightness', (_event, level) => {
+    setScreenBrightness(level)
+    return { success: true }
   })
 }

@@ -103,8 +103,9 @@ export function createIslandWindow() {
   // Apply topmost level consistently (survives Snipping Tool / DWM overlays on Windows 11)
   applyIslandAlwaysOnTop(win, initialAlwaysOnTop)
 
-  // Initialize in click-through mode from frame 1 so transparent areas never block underlying apps
-  win.setIgnoreMouseEvents(true, { forward: true })
+  // Initialize in click-through mode from frame 1 so transparent areas never block underlying apps.
+  // Note: Omit { forward: true } initially to eliminate global WH_MOUSE_LL hook overhead during gaming/desktop use.
+  win.setIgnoreMouseEvents(true)
 
   // Initialize Windows full-screen application detection
   initFullscreenDetection(win)

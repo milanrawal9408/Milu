@@ -39,7 +39,8 @@
     "extraResources": [
       "resources/fullscreen-detector.exe",
       "resources/media-bridge.exe",
-      "resources/clipboard-helper.exe"
+      "resources/clipboard-helper.exe",
+      "resources/hardware-hud-helper.exe"
     ],
     "win": {
       "target": [

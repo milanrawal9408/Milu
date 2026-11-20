@@ -78,6 +78,7 @@ export function useStartupGreeting({ onComplete } = {}) {
       const t2 = setTimeout(() => {
         setShowGreetingText(false)
         setIsGreetingExiting(false)
+        setIsGreetingWider(false) // Smoothly restore standard idle pill width before and during wave animation
         setGreetingPhase('RESTORE_EYES')
         greetingPhaseRef.current = 'RESTORE_EYES'
       }, 2250)

@@ -18,6 +18,7 @@ import CompactClipboardToast from './components/CompactClipboardToast.jsx'
 import CompactCalendarAlert from './components/CompactCalendarAlert.jsx'
 import GreetingView from './components/GreetingView.jsx'
 import CompactPomodoroCountdown from './components/CompactPomodoroCountdown.jsx'
+import HardwareHudPill from './components/HardwareHudPill.jsx'
 import { playCalendarChime } from './utils/calendarSound.js'
 import { useStartupGreeting } from './hooks/useStartupGreeting.js'
 import { useMediaSession } from './hooks/useMediaSession.js'
@@ -353,6 +354,7 @@ export default function App() {
   const isNavigationOpenRef = useRef(false)
   const isPointerInsideRef = useRef(false)
   const isInitialMountRef = useRef(true)
+  const lastSentIgnoreRef = useRef(null)
   const isIgnoringMouseEventsRef = useRef(true)
   const openTimeoutRef = useRef(null)
   const leaveTimeoutRef = useRef(null)
@@ -362,13 +364,17 @@ export default function App() {
   const OPEN_DWELL_MS = 100 // 100ms intentional dwell required to expand from compact
   const LEAVE_DELAY_MS = 350 // Generous 350ms leave grace period before closing expanded panel
 
-  // Authoritative hit-test state updater: synchronizes native OS click-through with active visual shapes
-  const updateIgnoreMouseEvents = (ignore) => {
-    if (isIgnoringMouseEventsRef.current === ignore) return
-    isIgnoringMouseEventsRef.current = ignore
-    window.__MILU_IS_IGNORING = ignore
-    window.api?.island?.setIgnoreMouseEvents?.(ignore)
-  }
+  // Authoritative hit-test state updater: synchronizes native OS click-through with active visual shapes.
+  // Guarded with lastSentIgnoreRef so React re-renders (clock ticks, volume/brightness updates, companion blinks)
+  // never emit duplicate IPC messages.
+  const updateIgnoreMouseEvents = useCallback((ignore) => {
+    const nextIgnore = Boolean(ignore)
+    if (lastSentIgnoreRef.current === nextIgnore) return
+    lastSentIgnoreRef.current = nextIgnore
+    isIgnoringMouseEventsRef.current = nextIgnore
+    window.__MILU_IS_IGNORING = nextIgnore
+    window.api?.island?.setIgnoreMouseEvents?.(nextIgnore)
+  }, [])
 
   const CLIPBOARD_TOAST_DURATION_MS = 2500
   const [clipboardToast, setClipboardToast] = useState(null)
@@ -439,6 +445,239 @@ export default function App() {
     clearCalendarAlert()
   }
 
+  // Hardware Awareness & Interactive Companion-Colored HUD Pill (locked to exact idle COMPACT_WIDTH)
+  const HUD_PILL_WIDTH = 242
+  const HUD_AUTO_DISMISS_MS = 2600
+  const HUD_TOGGLE_DISMISS_MS = 2200
+  const HUD_MAX_DISPLAY_CAP_MS = 5500
+  const [hudConnectivity, setHudConnectivity] = useState({
+    wifiEnabled: false,
+    wifiConnected: true,
+    wifiSsid: '',
+    bluetoothEnabled: false
+  })
+  const [hudPill, setHudPill] = useState({
+    active: false,
+    mode: 'volume', // 'volume' | 'brightness' | 'bluetooth' | 'system-toggle'
+    data: { level: 50, isMuted: false }
+  })
+  const hudPillRef = useRef(hudPill)
+  hudPillRef.current = hudPill
+
+  const hudDismissTimerRef = useRef(null)
+  const hudMaxCapTimerRef = useRef(null)
+  const isHudInteractingRef = useRef(false)
+
+  // Priority event suppression refs
+  const suppressVolumeUntilRef = useRef(0)
+
+  const clearHudTimer = () => {
+    if (hudDismissTimerRef.current) {
+      clearTimeout(hudDismissTimerRef.current)
+      hudDismissTimerRef.current = null
+    }
+  }
+
+  const clearHudMaxCapTimer = () => {
+    if (hudMaxCapTimerRef.current) {
+      clearTimeout(hudMaxCapTimerRef.current)
+      hudMaxCapTimerRef.current = null
+    }
+  }
+
+  const startHudDismissTimer = (delay = HUD_AUTO_DISMISS_MS) => {
+    clearHudTimer()
+    if (isHudInteractingRef.current) return
+    hudDismissTimerRef.current = setTimeout(() => {
+      hudDismissTimerRef.current = null
+      clearHudMaxCapTimer()
+      setHudPill((prev) => ({ ...prev, active: false }))
+    }, delay)
+  }
+
+  const triggerHudPill = (mode, data, customDismissMs = null) => {
+    // Only show HUD pill when in compact/idle state (never while user is navigating an expanded module)
+    if (isNavigationOpenRef.current) return
+
+    // Priority 2: Bluetooth device connection/disconnection suppresses volume popups for 2500ms
+    if (mode === 'bluetooth') {
+      suppressVolumeUntilRef.current = Date.now() + 2500
+    }
+
+    // Check suppression filters for lower priority volume events
+    if (mode === 'volume' && Date.now() < suppressVolumeUntilRef.current) {
+      return
+    }
+
+    clearHudTimer()
+    clearHudMaxCapTimer()
+    setHudPill({
+      active: true,
+      mode,
+      data
+    })
+    const delay =
+      customDismissMs || (mode === 'system-toggle' ? HUD_TOGGLE_DISMISS_MS : HUD_AUTO_DISMISS_MS)
+    startHudDismissTimer(delay)
+
+    // Enforce hard maximum display cap (5500ms) on non-dragging HUD popups
+    hudMaxCapTimerRef.current = setTimeout(() => {
+      hudMaxCapTimerRef.current = null
+      isHudInteractingRef.current = false
+      setHudPill((prev) => ({ ...prev, active: false }))
+    }, HUD_MAX_DISPLAY_CAP_MS)
+  }
+
+  const handleHudHoverChange = (isHovered) => {
+    isHudInteractingRef.current = isHovered
+    if (isHovered) {
+      clearHudTimer()
+    } else {
+      startHudDismissTimer(HUD_AUTO_DISMISS_MS)
+    }
+  }
+
+  const handleHudInteractionStart = () => {
+    isHudInteractingRef.current = true
+    clearHudTimer()
+  }
+
+  const handleHudInteractionEnd = () => {
+    isHudInteractingRef.current = false
+    startHudDismissTimer(HUD_AUTO_DISMISS_MS)
+  }
+
+  // Prevent stuck HUD pill on Windows Snipping Tool (Win + Shift + S), system overlay, or window blur
+  useEffect(() => {
+    const handleWindowBlur = () => {
+      isHudInteractingRef.current = false
+      if (hudPillRef.current.active) {
+        clearHudTimer()
+        hudDismissTimerRef.current = setTimeout(() => {
+          hudDismissTimerRef.current = null
+          clearHudMaxCapTimer()
+          setHudPill((prev) => ({ ...prev, active: false }))
+        }, 500)
+      }
+    }
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        isHudInteractingRef.current = false
+        if (hudPillRef.current.active) {
+          clearHudTimer()
+          hudDismissTimerRef.current = setTimeout(() => {
+            hudDismissTimerRef.current = null
+            clearHudMaxCapTimer()
+            setHudPill((prev) => ({ ...prev, active: false }))
+          }, 400)
+        }
+      }
+    }
+
+    window.addEventListener('blur', handleWindowBlur)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      window.removeEventListener('blur', handleWindowBlur)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+  }, [])
+
+  const handleSetVolume = (newLevel) => {
+    setHudPill((prev) => ({
+      ...prev,
+      data: { ...prev.data, level: newLevel, isMuted: false }
+    }))
+    window.api?.hud?.setVolume?.(newLevel)
+  }
+
+  const handleToggleMute = () => {
+    setHudPill((prev) => ({
+      ...prev,
+      data: { ...prev.data, isMuted: !prev.data.isMuted }
+    }))
+    window.api?.hud?.toggleMute?.()
+  }
+
+  const handleSetBrightness = (newLevel) => {
+    setHudPill((prev) => ({
+      ...prev,
+      data: { ...prev.data, level: newLevel }
+    }))
+    window.api?.hud?.setBrightness?.(newLevel)
+  }
+
+  // Subscribe to hardware HUD IPC events and fetch initial state
+  useEffect(() => {
+    window.api?.hud?.getState?.().then((state) => {
+      if (!state) return
+      if (state.connectivity) {
+        setHudConnectivity(state.connectivity)
+      }
+      if (state.volume) {
+        setHudPill((prev) => ({
+          ...prev,
+          data: { ...prev.data, ...state.volume }
+        }))
+      }
+    }).catch(() => {})
+
+    const unsubConn = window.api?.hud?.onConnectivityChanged?.((conn) => {
+      if (conn && typeof conn === 'object') {
+        setHudConnectivity(conn)
+      }
+    })
+
+    const unsubVol = window.api?.hud?.onVolumeChanged?.((vol) => {
+      if (!vol) return
+      if (Date.now() < suppressVolumeUntilRef.current) return
+      triggerHudPill('volume', vol)
+    })
+
+    const unsubBri = window.api?.hud?.onBrightnessChanged?.((bri) => {
+      if (!bri) return
+      triggerHudPill('brightness', bri)
+    })
+
+    const unsubBtDev = window.api?.hud?.onBluetoothDeviceConnected?.((dev) => {
+      if (!dev) return
+      suppressVolumeUntilRef.current = Date.now() + 2500
+      triggerHudPill('bluetooth', dev)
+    })
+
+    const unsubBtBatt = window.api?.hud?.onBluetoothBatteryUpdated?.(({ mac, batteryPercent, containerId, name } = {}) => {
+      setHudPill((prev) => {
+        if (!prev.active || prev.mode !== 'bluetooth') return prev
+        const macMatch = !prev.data?.mac || !mac || prev.data.mac.toLowerCase() === String(mac).toLowerCase()
+        const cidMatch = containerId && prev.data?.containerId && prev.data.containerId.toLowerCase() === String(containerId).toLowerCase()
+        const nameMatch = name && prev.data?.name && prev.data.name.toLowerCase() === String(name).toLowerCase()
+        if (macMatch || cidMatch || nameMatch) {
+          return {
+            ...prev,
+            data: { ...prev.data, batteryPercent }
+          }
+        }
+        return prev
+      })
+    })
+
+    const unsubToggle = window.api?.hud?.onSystemToggle?.((toggle) => {
+      if (!toggle) return
+      if (toggle.kind !== 'bluetooth' && toggle.kind !== 'wifi') return
+      triggerHudPill('system-toggle', toggle, HUD_TOGGLE_DISMISS_MS)
+    })
+
+    return () => {
+      unsubConn?.()
+      unsubVol?.()
+      unsubBri?.()
+      unsubBtDev?.()
+      unsubBtBatt?.()
+      unsubToggle?.()
+      clearHudTimer()
+      clearHudMaxCapTimer()
+    }
+  }, [])
+
   // Unified navigation open & close actions with synchronous ref and native IPC synchronization
   const openNavigation = () => {
     if (openTimeoutRef.current) {
@@ -451,6 +690,9 @@ export default function App() {
     }
     clearClipboardToast()
     clearCalendarAlert()
+    clearHudTimer()
+    clearHudMaxCapTimer()
+    setHudPill((prev) => ({ ...prev, active: false }))
     interactionStateRef.current = 'EXPANDED'
     isNavigationOpenRef.current = true
     setIsNavigationOpen(true)
@@ -652,15 +894,17 @@ export default function App() {
     !showCompactCalendarAlert &&
     !showCompactClipboardToast
 
-  const compactIslandWidth = isGreetingWider
+  const compactIslandWidth = (isGreetingWider && showGreetingText && !isWaving)
     ? GREETING_WIDTH
-    : showCompactPomodoro
+    : hudPill.active
       ? COMPACT_WIDTH
-      : showCompactCalendarAlert
-        ? NOW_PLAYING_WIDTH
-        : showCompactNowPlaying
+      : showCompactPomodoro
+        ? COMPACT_WIDTH
+        : showCompactCalendarAlert
           ? NOW_PLAYING_WIDTH
-          : COMPACT_WIDTH
+          : showCompactNowPlaying
+            ? NOW_PLAYING_WIDTH
+            : COMPACT_WIDTH
 
   // Test & Inspection Hooks
   useEffect(() => {
@@ -688,6 +932,10 @@ export default function App() {
     window.__MILU_SHOW_COMPACT_CALENDAR_ALERT = showCompactCalendarAlert
     window.__MILU_CALENDAR_ALERT = calendarAlert
     window.__MILU_TRIGGER_CALENDAR_ALERT = triggerCalendarAlert
+    window.__MILU_HUD_PILL = hudPill
+    window.__MILU_TRIGGER_HUD = triggerHudPill
+    window.__MILU_HUD_CONNECTIVITY = hudConnectivity
+    window.__MILU_SET_HUD_CONNECTIVITY = setHudConnectivity
     window.__MILU_GET_POMODORO_SNAPSHOT = () => pomodoroService.getSnapshot()
     window.__MILU_POMODORO_REMAINING = pomodoroService.getSnapshot().remainingSeconds
     window.__MILU_POMODORO_STATUS = pomodoroService.getSnapshot().status
@@ -717,6 +965,8 @@ export default function App() {
     showCompactClipboardToast,
     clipboardToast,
     compactIslandWidth,
+    hudPill,
+    hudConnectivity,
     isGreetingWider,
     showGreetingText,
     isGreetingActive,
@@ -842,7 +1092,7 @@ export default function App() {
       // If idle, cursor entered compact notch: enable click input, and auto-expand after dwell if hoverToExpand is enabled
       if (interactionStateRef.current === 'IDLE' && insideCompact) {
         updateIgnoreMouseEvents(false)
-        if (!hoverToExpandRef.current) {
+        if (!hoverToExpandRef.current || hudPillRef.current?.active) {
           return
         }
         interactionStateRef.current = 'DWELLING'
@@ -1087,6 +1337,7 @@ export default function App() {
   const handleClickCompact = (e) => {
     e.stopPropagation()
     if (isGreetingActiveRef.current) return
+    if (hudPillRef.current?.active) return
     if (calendarAlert) {
       handleOpenCalendarFromAlert()
       return
@@ -1251,6 +1502,27 @@ export default function App() {
                   isExiting={isGreetingExiting}
                 />
               </motion.div>
+            ) : hudPill.active ? (
+              <motion.div
+                key="compact-hud-pill"
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="w-full h-full flex items-center justify-center"
+              >
+                <HardwareHudPill
+                  mode={hudPill.mode}
+                  data={hudPill.data}
+                  eyeColor={eyeColor}
+                  onVolumeChange={handleSetVolume}
+                  onToggleMute={handleToggleMute}
+                  onBrightnessChange={handleSetBrightness}
+                  onInteractionStart={handleHudInteractionStart}
+                  onInteractionEnd={handleHudInteractionEnd}
+                  onHoverChange={handleHudHoverChange}
+                />
+              </motion.div>
             ) : showCompactPomodoro ? (
               <motion.div
                 key="compact-pomodoro"
@@ -1324,7 +1596,7 @@ export default function App() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="w-full h-full flex items-center justify-center"
+                className="w-full h-full flex items-center justify-center relative"
               >
                 {companionEnabled ? (
                   <CompanionEyes

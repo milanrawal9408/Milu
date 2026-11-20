@@ -194,6 +194,7 @@ export default function CompanionEyes({
           scale: { duration: 0.2, ease: [0.16, 1, 0.3, 1] }
         }}
         className={`relative ${isPaused ? 'milu-paused' : ''}`}
+        data-testid="companion-eyes"
       >
         {/* Normal Eye Pair & Gaze Drift Wrapper */}
         <motion.div
