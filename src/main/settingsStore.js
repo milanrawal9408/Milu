@@ -27,7 +27,12 @@ export const DEFAULT_APP_SETTINGS = {
   notificationsEnabled: true,
   pomodoroNotifications: true,
   pomodoroSound: true,
-  clipboardAutoClearOnQuit: false
+  clipboardAutoClearOnQuit: false,
+  ignoreSnippingTool: true,
+  hideDuringSnipping: true,
+  excludeFromCapture: false,
+  showIdleLyrics: true,
+  romanizeLyrics: true
 }
 
 function isValidHexColor(val) {
@@ -142,7 +147,27 @@ export function sanitizeAppSettings(raw = {}) {
     clipboardAutoClearOnQuit:
       typeof src.clipboardAutoClearOnQuit === 'boolean'
         ? src.clipboardAutoClearOnQuit
-        : DEFAULT_APP_SETTINGS.clipboardAutoClearOnQuit
+        : DEFAULT_APP_SETTINGS.clipboardAutoClearOnQuit,
+    ignoreSnippingTool:
+      typeof src.ignoreSnippingTool === 'boolean'
+        ? src.ignoreSnippingTool
+        : DEFAULT_APP_SETTINGS.ignoreSnippingTool,
+    hideDuringSnipping:
+      typeof src.hideDuringSnipping === 'boolean'
+        ? src.hideDuringSnipping
+        : DEFAULT_APP_SETTINGS.hideDuringSnipping,
+    excludeFromCapture:
+      typeof src.excludeFromCapture === 'boolean'
+        ? src.excludeFromCapture
+        : DEFAULT_APP_SETTINGS.excludeFromCapture,
+    showIdleLyrics:
+      typeof src.showIdleLyrics === 'boolean'
+        ? src.showIdleLyrics
+        : DEFAULT_APP_SETTINGS.showIdleLyrics,
+    romanizeLyrics:
+      typeof src.romanizeLyrics === 'boolean'
+        ? src.romanizeLyrics
+        : DEFAULT_APP_SETTINGS.romanizeLyrics
   }
 }
 

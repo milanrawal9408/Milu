@@ -30,9 +30,12 @@ $args = @(
     "/r:$netDir\System.Runtime.InteropServices.WindowsRuntime.dll",
     "/r:$netDir\System.Threading.Tasks.dll",
     "/r:$netDir\System.Management.dll",
+    "/r:$netDir\System.Xml.dll",
+    "/r:$netDir\System.Drawing.dll",
     "/r:$winMetadata\Windows.Devices.winmd",
     "/r:$winMetadata\Windows.Foundation.winmd",
     "/r:$winMetadata\Windows.Networking.winmd",
+    "/r:$winMetadata\Windows.UI.winmd",
     $srcFile
 )
 

@@ -12,7 +12,19 @@ import {
   Gamepad2,
   Smartphone,
   Wifi,
-  WifiOff
+  WifiOff,
+  Bell,
+  MessageCircle,
+  Globe,
+  Send,
+  Mail,
+  Users,
+  Hash,
+  Music2,
+  Monitor,
+  Check,
+  Copy,
+  X
 } from 'lucide-react'
 import CompanionEyes from './CompanionEyes.jsx'
 
@@ -26,20 +38,53 @@ import CompanionEyes from './CompanionEyes.jsx'
  * 4. System Toggle Mode: Framed tile, vertically centered single-line title (no technical subtitles), Companion-colored ON/OFF pill badge.
  */
 export default function HardwareHudPill({
-  mode = 'volume', // 'volume' | 'brightness' | 'bluetooth' | 'system-toggle'
+  mode = 'volume', // 'volume' | 'brightness' | 'bluetooth' | 'system-toggle' | 'notification'
   data = {},
   eyeColor = '#A5B4FC',
+  isExpanded,
   onVolumeChange,
   onToggleMute,
   onBrightnessChange,
   onInteractionStart,
   onInteractionEnd,
-  onHoverChange
+  onHoverChange,
+  onDismiss,
+  onOpenHistory,
+  onActivate
 }) {
   const sliderRef = useRef(null)
   const [isDragging, setIsDragging] = useState(false)
   const isDraggingRef = useRef(false)
   isDraggingRef.current = isDragging
+
+  const [isCopied, setIsCopied] = useState(false)
+  const [isHovered, setIsHovered] = useState(false)
+  const [iconError, setIconError] = useState(false)
+  const [avatarError, setAvatarError] = useState(false)
+
+  const isExpandedState = isExpanded !== undefined ? isExpanded : isHovered
+
+  useEffect(() => {
+    setIconError(false)
+    setAvatarError(false)
+  }, [data?.id, data?.iconDataUrl, data?.avatarDataUrl])
+
+  const handleCopyOtp = async (e) => {
+    e?.stopPropagation()
+    const code = data.otpCode
+    if (!code) return
+    try {
+      if (window.api?.notifications?.copyOtp) {
+        await window.api.notifications.copyOtp(code)
+      } else if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code)
+      }
+    } catch {}
+    setIsCopied(true)
+    setTimeout(() => {
+      setIsCopied(false)
+    }, 1800)
+  }
 
   const propLevel = typeof data.level === 'number' ? data.level : 50
   const isMuted = Boolean(data.isMuted)
@@ -243,12 +288,99 @@ export default function HardwareHudPill({
     }
   }
 
+  const renderAppIcon = (size = 16) => {
+    if (data?.iconDataUrl && !iconError) {
+      return (
+        <img
+          src={data.iconDataUrl}
+          alt=""
+          style={{ width: `${size}px`, height: `${size}px` }}
+          className="rounded-[4px] object-contain shrink-0 select-none"
+          draggable={false}
+          onError={() => setIconError(true)}
+        />
+      )
+    }
+
+    const key = (data.appKey || 'default').toLowerCase()
+    const iconProps = {
+      size,
+      strokeWidth: 2,
+      style: { color: eyeColor },
+      className: 'shrink-0',
+      shapeRendering: 'geometricPrecision'
+    }
+    switch (key) {
+      case 'whatsapp':
+        return <MessageCircle {...iconProps} />
+      case 'discord':
+        return <Gamepad2 {...iconProps} />
+      case 'chrome':
+      case 'edge':
+        return <Globe {...iconProps} />
+      case 'telegram':
+        return <Send {...iconProps} />
+      case 'mail':
+        return <Mail {...iconProps} />
+      case 'teams':
+        return <Users {...iconProps} />
+      case 'slack':
+        return <Hash {...iconProps} />
+      case 'spotify':
+        return <Music2 {...iconProps} />
+      case 'windows':
+        return <Monitor {...iconProps} />
+      default:
+        return <Bell {...iconProps} />
+    }
+  }
+
+  const renderNotificationVisual = (avatarSize = 24, badgeSize = 12) => {
+    if (data?.avatarDataUrl && !avatarError) {
+      return (
+        <div
+          className="relative shrink-0 select-none flex items-center justify-center"
+          style={{ width: avatarSize, height: avatarSize }}
+        >
+          <img
+            src={data.avatarDataUrl}
+            alt=""
+            className="w-full h-full rounded-full object-cover shrink-0 select-none"
+            draggable={false}
+            onError={() => setAvatarError(true)}
+          />
+          {data.iconDataUrl && !iconError ? (
+            <img
+              src={data.iconDataUrl}
+              alt=""
+              className="w-3 h-3 rounded-[3px] absolute -bottom-0.5 -right-0.5 ring-[1.5px] ring-black bg-black object-contain select-none shrink-0"
+              draggable={false}
+              onError={() => setIconError(true)}
+            />
+          ) : (
+            <div className="w-3 h-3 rounded-[3px] absolute -bottom-0.5 -right-0.5 ring-[1.5px] ring-black bg-black flex items-center justify-center shrink-0">
+              {renderAppIcon(8)}
+            </div>
+          )}
+        </div>
+      )
+    }
+
+    return renderAppIcon(16)
+  }
+
   return (
     <div
       data-testid="hardware-hud-pill"
-      className="w-full h-full flex items-center px-3 select-none text-white pointer-events-auto"
-      onMouseEnter={() => onHoverChange?.(true)}
+      className={`w-full h-full relative flex items-center ${
+        isExpandedState && mode === 'notification' ? 'p-0' : 'px-3'
+      } select-none text-white pointer-events-auto`}
+      onMouseEnter={() => {
+        setIsHovered(true)
+        onHoverChange?.(true)
+      }}
       onMouseLeave={() => {
+        setIsHovered(false)
         if (!isDraggingRef.current) {
           onHoverChange?.(false)
         }
@@ -484,6 +616,219 @@ export default function HardwareHudPill({
             </span>
           </div>
         </div>
+      )}
+
+      {/* =========================================================================
+          MODE 5: WINDOWS 11 NOTIFICATION HUD (Style A: Idle-Width Morph + Peek)
+          ========================================================================= */}
+      {mode === 'notification' && (
+        isExpandedState ? (
+          /* Stage 2 — Hover-to-Expand Full Message Peek Card (Milu Expanded Bento Style) */
+          <div
+            data-testid="hud-notification-peek-card"
+            className="w-full h-full pt-3.5 pb-4 px-4 flex flex-col justify-between select-none relative z-10 text-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Top Bar: App Icon + UPPERCASE MICRO-LABEL (e.g. WHATSAPP · JUST NOW) + History (Bell) & Dismiss (X) Action Buttons */}
+            <div className="flex items-center justify-between gap-2 min-w-0 shrink-0">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="shrink-0 flex items-center justify-center">
+                  {renderAppIcon(14)}
+                </div>
+                <span className="text-[10px] font-bold tracking-wider uppercase text-white/50 truncate">
+                  {data.appName || 'NOTIFICATION'} <span className="text-white/20 mx-1">·</span> JUST NOW
+                </span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  data-testid="hud-notification-peek-open-history"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    onOpenHistory?.()
+                  }}
+                  className="w-6 h-6 rounded-full flex items-center justify-center text-white/40 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                  title="View notifications history"
+                >
+                  <Bell size={13} strokeWidth={2} />
+                </button>
+                <button
+                  type="button"
+                  data-testid="hud-notification-peek-dismiss"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    onDismiss?.()
+                  }}
+                  className="w-6 h-6 rounded-full flex items-center justify-center text-white/40 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                  title="Dismiss notification"
+                >
+                  <X size={13} strokeWidth={2} />
+                </button>
+              </div>
+            </div>
+
+            {/* Inner Bento Glass Card */}
+            <div
+              onClick={() => onActivate?.(data)}
+              className="my-auto mb-1 w-full rounded-2xl bg-white/[0.04] hover:bg-white/[0.07] border border-white/[0.07] p-3 flex items-start gap-3.5 min-w-0 shadow-inner cursor-pointer transition-colors"
+            >
+              {/* Left Avatar / Icon */}
+              {data.avatarDataUrl && !avatarError ? (
+                <div className="relative shrink-0 select-none mt-0.5">
+                  <img
+                    src={data.avatarDataUrl}
+                    alt=""
+                    className="w-10 h-10 rounded-full object-cover shrink-0 select-none ring-1 ring-white/10 shadow-sm"
+                    draggable={false}
+                    onError={() => setAvatarError(true)}
+                  />
+                  {data.iconDataUrl && !iconError ? (
+                    <img
+                      src={data.iconDataUrl}
+                      alt=""
+                      className="w-3.5 h-3.5 rounded-[4px] absolute -bottom-0.5 -right-0.5 ring-2 ring-[#0a0a0a] bg-[#0a0a0a] object-contain select-none"
+                      draggable={false}
+                      onError={() => setIconError(true)}
+                    />
+                  ) : null}
+                </div>
+              ) : (
+                <div className="w-10 h-10 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center shrink-0 shadow-sm mt-0.5">
+                  {renderAppIcon(20)}
+                </div>
+              )}
+
+              {/* Center / Right Text Content */}
+              <div className="min-w-0 flex-1 flex flex-col justify-center leading-tight">
+                {data.title ? (
+                  <span className="text-[13px] font-semibold text-white leading-snug truncate tracking-tight">
+                    {data.title}
+                  </span>
+                ) : null}
+                {data.body ? (
+                  <p className="text-[12px] text-white/75 leading-relaxed line-clamp-2 mt-0.5 select-text tracking-normal font-normal">
+                    {data.body}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            {/* OTP Action Strip (when otpCode exists) */}
+            {data.otpCode ? (
+              <div className="border-t border-white/[0.07] pt-2 mt-auto mb-0.5 flex items-center justify-between gap-3 shrink-0 px-0.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-[10px] font-bold tracking-wider uppercase text-white/40 shrink-0">
+                    VERIFICATION CODE
+                  </span>
+                  <span className="text-[13px] font-mono font-bold tracking-widest tabular-nums text-white/95">
+                    {data.otpCode}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  data-testid="hud-notification-peek-copy-otp"
+                  onClick={handleCopyOtp}
+                  className="px-3 py-1 rounded-full text-[11px] font-bold text-[#0a0a0a] inline-flex items-center gap-1.5 shrink-0 transition-transform active:scale-95 cursor-pointer shadow-sm"
+                  style={{
+                    backgroundColor: eyeColor
+                  }}
+                  title={`Copy verification code ${data.otpCode}`}
+                >
+                  {isCopied ? (
+                    <>
+                      <Check size={12} strokeWidth={2.5} />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={12} strokeWidth={2.2} />
+                      <span>Copy Code</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          /* Stage 1 — Compact Idle-Width Morph */
+          <div
+            className="w-full h-full flex items-center justify-between select-none"
+            data-testid="hud-notification-pill"
+          >
+            {/* Zone 1: Companion Eyes on Left */}
+            <div
+              className="shrink-0 flex items-center justify-center w-[38px] h-[28px] relative"
+              title="Milu Companion"
+            >
+              <CompanionEyes
+                isAwake={true}
+                color={eyeColor}
+                isHovered={false}
+                isPaused={false}
+                isWaving={false}
+              />
+            </div>
+
+            {/* Zone 2: App Icon / Avatar + Two-Line Truncated Text Stack with exact 12px ml-3 from eyes */}
+            <div
+              onClick={(e) => {
+                e.stopPropagation()
+                onActivate?.(data)
+              }}
+              className="flex items-center gap-2 min-w-0 flex-1 ml-3 cursor-pointer hover:opacity-85 transition-opacity"
+            >
+              <div className="shrink-0 flex items-center justify-center">
+                {renderNotificationVisual(24, 12)}
+              </div>
+
+              <div className="min-w-0 flex-1 flex flex-col justify-center leading-tight">
+                <span
+                  className="text-[12px] font-semibold text-white truncate leading-tight"
+                  title={data.title || data.appName || 'Notification'}
+                >
+                  {data.title || data.appName || 'Notification'}
+                </span>
+                <span
+                  className="text-[10px] text-white/65 truncate leading-tight mt-0.5"
+                  title={data.body || ''}
+                >
+                  {data.body || ''}
+                </span>
+              </div>
+            </div>
+
+            {/* Zone 3: Smart OTP Action Chip (when otpCode is present) */}
+            {data.otpCode ? (
+              <div className="ml-2.5 shrink-0 flex items-center">
+                <button
+                  type="button"
+                  data-testid="hud-notification-copy-otp"
+                  onClick={handleCopyOtp}
+                  title={`Copy verification code ${data.otpCode}`}
+                  className="px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 transition-all active:scale-95 cursor-pointer shadow-sm"
+                  style={{
+                    backgroundColor: eyeColor,
+                    color: '#0f172a'
+                  }}
+                >
+                  {isCopied ? (
+                    <>
+                      <Check size={12} strokeWidth={2.5} />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={11} strokeWidth={2.2} />
+                      <span>Copy {data.otpCode}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        )
       )}
     </div>
   )

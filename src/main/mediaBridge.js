@@ -14,14 +14,18 @@ export const DEFAULT_MEDIA_STATE = {
   album: '',
   status: 'none',
   duration: 0,
+  durationMs: 0,
   position: 0,
+  positionMs: 0,
+  playbackRate: 1.0,
   canPlay: false,
   canPause: false,
   canNext: false,
   canPrev: false,
   canSeek: false,
   artwork: null,
-  isMuted: false
+  isMuted: false,
+  lastUpdatedTimeMs: 0
 }
 
 let bridgeProcess = null

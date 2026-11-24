@@ -3,6 +3,8 @@ import path from 'path'
 import fs from 'fs'
 import { app } from 'electron'
 import { fileURLToPath } from 'url'
+import { readRawSettingsFile } from './settingsStore.js'
+import { updateHideReason } from './window.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -563,6 +565,289 @@ export function resolveHelperPath() {
 }
 
 /**
+ * Normalize an app name into a clean icon key.
+ * Allowed keys: "whatsapp", "discord", "chrome", "edge", "telegram", "mail", "teams", "slack", "spotify", "windows", "default"
+ */
+export function classifyApp(appName) {
+  if (!appName || typeof appName !== 'string') return 'default'
+  const lower = appName.trim().toLowerCase()
+
+  if (lower.includes('whatsapp')) return 'whatsapp'
+  if (lower.includes('discord')) return 'discord'
+  if (lower.includes('chrome')) return 'chrome'
+  if (lower.includes('edge')) return 'edge'
+  if (lower.includes('telegram')) return 'telegram'
+  if (lower.includes('mail') || lower.includes('outlook') || lower.includes('thunderbird')) return 'mail'
+  if (lower.includes('teams')) return 'teams'
+  if (lower.includes('slack')) return 'slack'
+  if (lower.includes('spotify')) return 'spotify'
+  if (lower.includes('windows') || lower.includes('system') || lower.includes('settings')) return 'windows'
+
+  return 'default'
+}
+
+function isFalsePositiveNumber(num, fullText) {
+  const val = parseInt(num, 10)
+  // Check for 4-digit years (e.g. 1990 - 2035)
+  if (num.length === 4 && val >= 1990 && val <= 2035) return true
+
+  // Check if preceded by currency symbols ($, €, £, ₹, ¥)
+  const idx = fullText.indexOf(num)
+  if (idx > 0) {
+    const prevChar = fullText[idx - 1]
+    if (/[\$€£₹¥]/.test(prevChar)) return true
+    // Check if preceded by date separator (e.g. 2026-11-20)
+    if (prevChar === '-' || prevChar === '/') return true
+  }
+
+  return false
+}
+
+/**
+ * Smart OTP Extraction.
+ * Detect 4- to 8-digit verification/OTP codes when paired with verification context keywords:
+ * (otp, code, verification, verify, pin, passcode, login, security, 2fa, authentication).
+ * Avoids false positives on years (1990–2035), phone numbers, or currency amounts.
+ */
+export function extractOtpCode(text) {
+  if (!text || typeof text !== 'string') return null
+  const lower = text.toLowerCase()
+
+  const hasKeyword = /\b(otp|code|verification|verify|pin|passcode|login|security|2fa|authentication)\b/i.test(lower)
+  if (!hasKeyword) return null
+
+  // 1. Direct match: keyword followed by separators and 4-8 digits
+  const directRegex = /\b(?:otp|code|pin|passcode|verification|2fa|verify)(?:[\s:=-]+(?:is|:|-|=)?\s*)([0-9]{4,8})\b/i
+  const directMatch = text.match(directRegex)
+  if (directMatch) {
+    const candidate = directMatch[1]
+    if (!isFalsePositiveNumber(candidate, text)) {
+      return candidate
+    }
+  }
+
+  // 2. Dash-separated 6-digit code: e.g. "123-456"
+  const dashMatch = text.match(/\b([0-9]{3})-([0-9]{3})\b/)
+  if (dashMatch) {
+    return `${dashMatch[1]}${dashMatch[2]}`
+  }
+
+  // 3. Any 4-8 digit standalone sequence if context keyword is present
+  const matches = text.matchAll(/\b([0-9]{4,8})\b/g)
+  for (const match of matches) {
+    const num = match[1]
+    if (!isFalsePositiveNumber(num, text)) {
+      return num
+    }
+  }
+
+  return null
+}
+
+export function isSnippingToolSuppressed() {
+  try {
+    const s = readRawSettingsFile()
+    if (typeof s.ignoreSnippingTool === 'boolean') {
+      return s.ignoreSnippingTool
+    }
+  } catch {}
+  return true // default: true
+}
+
+export function shouldSuppressNotification(notif, ignoreSnippingTool = true) {
+  if (!notif) return true
+
+  const primaryId = String(notif.primaryId || '').toLowerCase()
+  const appName = String(notif.appName || '').toLowerCase()
+  const title = String(notif.title || '').toLowerCase()
+  const body = String(notif.body || '').toLowerCase()
+
+  // Always suppress Milu's own notifications
+  if (primaryId.includes('com.milu.productivityisland') || appName.includes('milu')) {
+    return true
+  }
+
+  // Suppress Snipping Tool notifications whenever ignoreSnippingTool is true
+  if (ignoreSnippingTool) {
+    const isSnippingApp =
+      primaryId.includes('screensketch') ||
+      primaryId.includes('snipping tool') ||
+      primaryId.includes('snippingtool') ||
+      primaryId.includes('screensnip') ||
+      primaryId.includes('screen snipping') ||
+      appName.includes('screensketch') ||
+      appName.includes('snipping tool') ||
+      appName.includes('snippingtool') ||
+      appName.includes('screensnip') ||
+      appName.includes('screen snipping')
+
+    const isSnippingContent =
+      title.includes('screenshot copied to clipboard') ||
+      title.includes('snip saved to clipboard') ||
+      title.includes('markup and share') ||
+      body.includes('screenshot copied to clipboard') ||
+      body.includes('snip saved to clipboard') ||
+      body.includes('markup and share')
+
+    if (isSnippingApp || isSnippingContent) {
+      return true
+    }
+  }
+
+  return false
+}
+
+export function handleNotificationMessage(msg) {
+  if (!msg || typeof msg !== 'object') return
+  const appName = typeof msg.appName === 'string' && msg.appName.trim() ? msg.appName.trim() : 'Notification'
+  const primaryId = typeof msg.primaryId === 'string' ? msg.primaryId.trim() : ''
+  const launchArgs = typeof msg.launchArgs === 'string' ? msg.launchArgs : ''
+  const activationType = typeof msg.activationType === 'string' ? msg.activationType : 'foreground'
+  const title = typeof msg.title === 'string' ? msg.title.trim() : ''
+  const body = typeof msg.body === 'string' ? msg.body.trim() : ''
+  const id = typeof msg.id === 'string' ? msg.id : `notif_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  const wpnId = typeof msg.wpnId === 'number' ? msg.wpnId : 0
+  const tag = typeof msg.tag === 'string' ? msg.tag : ''
+  const group = typeof msg.group === 'string' ? msg.group : ''
+  const timestamp = typeof msg.timestamp === 'number' ? msg.timestamp : Date.now()
+  const iconDataUrl = typeof msg.iconDataUrl === 'string' && msg.iconDataUrl.startsWith('data:image/') ? msg.iconDataUrl : null
+  const avatarDataUrl = typeof msg.avatarDataUrl === 'string' && msg.avatarDataUrl.startsWith('data:image/') ? msg.avatarDataUrl : null
+  const avatarCircular = Boolean(msg.avatarCircular)
+
+  const appKey = classifyApp(appName)
+  const combinedText = `${title} ${body}`
+  const otpCode = extractOtpCode(combinedText)
+
+  const payload = {
+    id,
+    wpnId,
+    tag,
+    group,
+    appName,
+    primaryId,
+    launchArgs,
+    activationType,
+    iconDataUrl,
+    avatarDataUrl,
+    avatarCircular,
+    appKey,
+    title,
+    body,
+    timestamp,
+    otpCode
+  }
+
+  // Pre-filter: Check suppression
+  if (shouldSuppressNotification(payload, isSnippingToolSuppressed())) {
+    return null
+  }
+
+  sendToWindow('notifications:incoming', payload)
+  return payload
+}
+
+export function sendTestNotification(override = {}) {
+  const payload = {
+    id: override.id || `notif_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    wpnId: typeof override.wpnId === 'number' ? override.wpnId : 0,
+    tag: override.tag || '',
+    group: override.group || '',
+    appName: override.appName || 'WhatsApp',
+    primaryId: override.primaryId || '',
+    launchArgs: override.launchArgs || '',
+    activationType: override.activationType || 'foreground',
+    iconDataUrl: override.iconDataUrl || null,
+    avatarDataUrl: override.avatarDataUrl || null,
+    avatarCircular: override.avatarCircular !== undefined ? Boolean(override.avatarCircular) : false,
+    appKey: classifyApp(override.appName || 'WhatsApp'),
+    title: override.title || 'Security Team',
+    body: override.body || 'Your Milu verification code is 849201. Do not share.',
+    timestamp: override.timestamp || Date.now(),
+    otpCode: override.otpCode !== undefined ? override.otpCode : extractOtpCode(`${override.title || ''} ${override.body || 'Your Milu verification code is 849201. Do not share.'}`)
+  }
+
+  if (!override.force && shouldSuppressNotification(payload, isSnippingToolSuppressed())) {
+    return null
+  }
+
+  sendToWindow('notifications:incoming', payload)
+  return payload
+}
+
+/**
+ * Dispatch notification activation request to hardware helper
+ */
+export function activateNotification(notif) {
+  if (!notif) return { ok: false, error: 'No notification provided' }
+  if (!helperProcess || !helperProcess.stdin) {
+    console.warn('[HardwareHud] Helper process not available to activate notification')
+    return { ok: false, error: 'Hardware helper process not running' }
+  }
+
+  try {
+    const payload = {
+      primaryId: notif.primaryId || '',
+      launchArgs: notif.launchArgs || '',
+      activationType: notif.activationType || 'foreground',
+      appName: notif.appName || ''
+    }
+    const b64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64')
+    helperProcess.stdin.write(`ACTIVATE_NOTIFICATION ${b64}\n`)
+    return { ok: true }
+  } catch (err) {
+    console.error('[HardwareHud] Failed to dispatch ACTIVATE_NOTIFICATION:', err)
+    return { ok: false, error: err.message }
+  }
+}
+
+/**
+ * Dispatch clear all notifications request to hardware helper
+ */
+export function clearAllNotifications(primaryIds = []) {
+  if (!helperProcess || !helperProcess.stdin) {
+    console.warn('[HardwareHud] Helper process not available to clear notifications')
+    return { ok: false, error: 'Hardware helper process not running' }
+  }
+
+  try {
+    const ids = Array.isArray(primaryIds) ? primaryIds.filter(Boolean) : []
+    const payload = { primaryIds: ids }
+    const b64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64')
+    helperProcess.stdin.write(`CLEAR_ALL_NOTIFICATIONS ${b64}\n`)
+    return { ok: true }
+  } catch (err) {
+    console.error('[HardwareHud] Failed to dispatch CLEAR_ALL_NOTIFICATIONS:', err)
+    return { ok: false, error: err.message }
+  }
+}
+
+/**
+ * Dispatch dismiss notification request to hardware helper
+ */
+export function dismissNotification(notif) {
+  if (!notif) return { ok: false, error: 'No notification provided' }
+  if (!helperProcess || !helperProcess.stdin) {
+    console.warn('[HardwareHud] Helper process not available to dismiss notification')
+    return { ok: false, error: 'Hardware helper process not running' }
+  }
+
+  try {
+    const payload = {
+      primaryId: notif.primaryId || '',
+      tag: notif.tag || '',
+      group: notif.group || '',
+      wpnId: typeof notif.wpnId === 'number' ? notif.wpnId : 0
+    }
+    const b64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64')
+    helperProcess.stdin.write(`DISMISS_NOTIFICATION ${b64}\n`)
+    return { ok: true }
+  } catch (err) {
+    console.error('[HardwareHud] Failed to dispatch DISMISS_NOTIFICATION:', err)
+    return { ok: false, error: err.message }
+  }
+}
+
+/**
  * Broadcast event to renderer window
  */
 function sendToWindow(channel, payload) {
@@ -642,6 +927,28 @@ function handleJsonMessage(msg) {
       handleBluetoothDeviceMessage(msg)
       break
 
+    case 'notification':
+      handleNotificationMessage(msg)
+      break
+
+    case 'notification_activate_result':
+      console.log('[HardwareHud] Notification activation result:', msg)
+      break
+
+    case 'notifications_clear_result':
+      console.log('[HardwareHud] Clear all notifications result:', msg)
+      break
+
+    case 'notification_dismiss_result':
+      console.log('[HardwareHud] Dismiss notification result:', msg)
+      break
+
+    case 'snipping_state': {
+      const active = Boolean(msg.active)
+      updateHideReason('snipping', active)
+      break
+    }
+
     case 'system_toggle': {
       const kind = String(msg.kind || 'bluetooth')
       // Only Bluetooth and Wi-Fi system toggles are supported
@@ -710,10 +1017,12 @@ export function initHardwareHud(getWindow) {
 
     helperProcess.on('error', (err) => {
       console.warn('[HardwareHud] Helper process error:', err)
+      updateHideReason('snipping', false)
     })
 
     helperProcess.on('exit', (code) => {
       helperProcess = null
+      updateHideReason('snipping', false)
       if (!isQuitting) {
         console.warn(`[HardwareHud] Helper process exited with code ${code}, will restart if needed`)
       }
@@ -730,6 +1039,7 @@ export function initHardwareHud(getWindow) {
  */
 export function stopHardwareHud() {
   isQuitting = true
+  updateHideReason('snipping', false)
   if (helperProcess) {
     try {
       helperProcess.stdin.write('EXIT\n')

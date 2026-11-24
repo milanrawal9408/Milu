@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { computeLivePositionMs } from '../utils/mediaTimeline.js'
 
 export const DEFAULT_MEDIA_STATE = {
   hasMedia: false,
@@ -8,19 +9,23 @@ export const DEFAULT_MEDIA_STATE = {
   album: '',
   status: 'none',
   duration: 0,
+  durationMs: 0,
   position: 0,
+  positionMs: 0,
+  playbackRate: 1.0,
   canPlay: false,
   canPause: false,
   canNext: false,
   canPrev: false,
   canSeek: false,
   artwork: null,
-  isMuted: false
+  isMuted: false,
+  lastUpdatedTimeMs: 0
 }
 
 /**
  * Custom hook to interface with the Windows GSMTC Media Bridge via window.api.media.
- * Provides real-time synchronization, smooth local timeline interpolation,
+ * Provides real-time synchronization, smooth drift-free canonical timeline interpolation,
  * capability-aware playback controls, and safe unmount cleanup.
  */
 export function useMediaSession() {
@@ -29,25 +34,98 @@ export function useMediaSession() {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState(null)
 
-  // References to maintain precise drift-free local timeline interpolation
-  const lastSyncTimeRef = useRef(0)
-  const basePositionRef = useRef(0)
-  const durationRef = useRef(0)
+  // Canonical drift-free references
+  const currentTrackKeyRef = useRef('')
+  const trackChangeTimeRef = useRef(0)
+  const lastTrackPrevPosRef = useRef(0)
+  const basePosMsRef = useRef(0)
+  const lastRecordedLutRef = useRef(0)
+  const anchorTimeMsRef = useRef(0)
+  const lastRecordedPosMsRef = useRef(0)
+  const lastRecordedStatusRef = useRef('none')
+  const playbackRateRef = useRef(1.0)
+  const durationMsRef = useRef(0)
   const isPlayingRef = useRef(false)
   const timerRef = useRef(null)
   const sequenceIdRef = useRef(0)
 
-  // Resynchronizes local interpolation with OS state
+  // Resynchronizes local interpolation with OS state using idempotent timeline logic
   const syncTimeline = useCallback((state) => {
-    const pos = typeof state.position === 'number' && Number.isFinite(state.position) ? state.position : 0
-    const dur = typeof state.duration === 'number' && Number.isFinite(state.duration) ? state.duration : 0
-    const isPlaying = state.status === 'playing'
+    const now = Date.now()
+    const incomingPosMs =
+      typeof state.positionMs === 'number' && Number.isFinite(state.positionMs)
+        ? state.positionMs
+        : typeof state.position === 'number' && Number.isFinite(state.position)
+        ? Math.round(state.position * 1000)
+        : 0
+    const incomingDurMs =
+      typeof state.durationMs === 'number' && Number.isFinite(state.durationMs)
+        ? state.durationMs
+        : typeof state.duration === 'number' && Number.isFinite(state.duration)
+        ? Math.round(state.duration * 1000)
+        : 0
+    const incomingRate =
+      typeof state.playbackRate === 'number' && Number.isFinite(state.playbackRate) && state.playbackRate > 0
+        ? state.playbackRate
+        : 1.0
+    const incomingLut = typeof state.lastUpdatedTimeMs === 'number' ? state.lastUpdatedTimeMs : 0
+    const incomingPlaying = state.status === 'playing'
+    const incomingTrackKey = `${(state.title || '').trim()}::${(state.artist || '').trim()}`
 
-    basePositionRef.current = pos
-    lastSyncTimeRef.current = performance.now()
-    durationRef.current = dur
-    isPlayingRef.current = isPlaying
-    setCurrentPosition(pos)
+    const trackChanged = incomingTrackKey !== currentTrackKeyRef.current
+    if (trackChanged) {
+      lastTrackPrevPosRef.current = basePosMsRef.current
+      currentTrackKeyRef.current = incomingTrackKey
+      trackChangeTimeRef.current = now
+    }
+
+    // Track-Change Guard:
+    // If Brave auto-advances a YouTube playlist/mix, incoming position might briefly carry over
+    // the previous track's position (e.g. 235s). If track changed recently (<1500ms) and
+    // position matches previous track or is >5000ms with a stale LUT, anchor smoothly at 0ms.
+    const isNewTrackGrace = now - trackChangeTimeRef.current < 1500
+    const isStaleFromOldTrack =
+      trackChanged ||
+      (isNewTrackGrace &&
+        (incomingPosMs === lastTrackPrevPosRef.current ||
+          (incomingPosMs > 5000 && incomingLut > 0 && incomingLut < trackChangeTimeRef.current)))
+
+    if (isStaleFromOldTrack) {
+      basePosMsRef.current = 0
+      lastRecordedLutRef.current = 0
+      anchorTimeMsRef.current = now
+      lastRecordedPosMsRef.current = 0
+    } else {
+      if (incomingLut > 0) {
+        basePosMsRef.current = incomingPosMs
+        lastRecordedLutRef.current = incomingLut
+      } else {
+        const posChangedSignificantly = Math.abs(incomingPosMs - lastRecordedPosMsRef.current) > 500
+        const statusChanged = state.status !== lastRecordedStatusRef.current
+        if (posChangedSignificantly || statusChanged || trackChanged) {
+          basePosMsRef.current = incomingPosMs
+          anchorTimeMsRef.current = now
+          lastRecordedPosMsRef.current = incomingPosMs
+        }
+      }
+    }
+
+    lastRecordedStatusRef.current = state.status
+    durationMsRef.current = incomingDurMs
+    playbackRateRef.current = incomingRate
+    isPlayingRef.current = incomingPlaying
+
+    // Compute immediate live position
+    const liveMs = computeLivePositionMs({
+      basePositionMs: basePosMsRef.current,
+      lastUpdatedTimeMs: lastRecordedLutRef.current,
+      anchorTimeMs: anchorTimeMsRef.current,
+      isPlaying: isPlayingRef.current,
+      playbackRate: playbackRateRef.current,
+      durationMs: durationMsRef.current,
+      now
+    })
+    setCurrentPosition(liveMs / 1000)
 
     // Clear any existing interpolation timer
     if (timerRef.current) {
@@ -55,22 +133,30 @@ export function useMediaSession() {
       timerRef.current = null
     }
 
-    // Advance position locally while playing between OS events
-    if (isPlaying && dur > 0) {
+    // High-precision 100ms drift-free interpolation loop while actively playing
+    if (incomingPlaying && incomingDurMs > 0) {
       timerRef.current = setInterval(() => {
-        const elapsed = (performance.now() - lastSyncTimeRef.current) / 1000
-        const interpolated = basePositionRef.current + elapsed
+        const tickNow = Date.now()
+        const currentLiveMs = computeLivePositionMs({
+          basePositionMs: basePosMsRef.current,
+          lastUpdatedTimeMs: lastRecordedLutRef.current,
+          anchorTimeMs: anchorTimeMsRef.current,
+          isPlaying: isPlayingRef.current,
+          playbackRate: playbackRateRef.current,
+          durationMs: durationMsRef.current,
+          now: tickNow
+        })
 
-        if (interpolated >= durationRef.current) {
-          setCurrentPosition(durationRef.current)
+        if (durationMsRef.current > 0 && currentLiveMs >= durationMsRef.current) {
+          setCurrentPosition(durationMsRef.current / 1000)
           if (timerRef.current) {
             clearInterval(timerRef.current)
             timerRef.current = null
           }
         } else {
-          setCurrentPosition(interpolated)
+          setCurrentPosition(currentLiveMs / 1000)
         }
-      }, 250)
+      }, 100)
     }
   }, [])
 
@@ -92,10 +178,18 @@ export function useMediaSession() {
     }
 
     setMediaState((prev) => {
-      // Check if track changed to smoothly handle transitions
+      // Check if track changed to smoothly handle transitions and clear stale artwork immediately
+      const prevTrackKey = `${(prev.title || '').trim()}::${(prev.artist || '').trim()}`
+      const incomingTrackKey = `${(state.title || '').trim()}::${(state.artist || '').trim()}`
+      const trackChanged = incomingTrackKey !== prevTrackKey
+      const artwork = trackChanged
+        ? (state.artwork || null)
+        : (state.artwork !== undefined ? state.artwork : prev.artwork)
+
       return {
         ...DEFAULT_MEDIA_STATE,
-        ...state
+        ...state,
+        artwork
       }
     })
 
@@ -193,13 +287,21 @@ export function useMediaSession() {
     }
   }, [])
 
-  const seek = useCallback(async (seconds) => {
+  const seek = useCallback(async (secondsOrMs) => {
     if (!window.api?.media?.seek) return { success: false }
-    const validSec = Math.max(0, Math.min(seconds, durationRef.current || seconds))
+    let validSec = typeof secondsOrMs === 'number' && Number.isFinite(secondsOrMs) ? secondsOrMs : 0
+    const maxDurSec = durationMsRef.current > 0 ? durationMsRef.current / 1000 : 0
+    if (maxDurSec > 0 && validSec > maxDurSec * 1.5) {
+      validSec = validSec / 1000
+    }
+    validSec = Math.max(0, Math.min(validSec, maxDurSec || validSec))
 
-    // Optimistically update local position
-    basePositionRef.current = validSec
-    lastSyncTimeRef.current = performance.now()
+    // Optimistically update local position and canonical anchor
+    const posMs = Math.round(validSec * 1000)
+    basePosMsRef.current = posMs
+    lastRecordedLutRef.current = 0
+    anchorTimeMsRef.current = Date.now()
+    lastRecordedPosMsRef.current = posMs
     setCurrentPosition(validSec)
 
     try {
@@ -220,8 +322,12 @@ export function useMediaSession() {
     isPlaying: mediaState.status === 'playing',
     isPaused: mediaState.status === 'paused',
     isMuted: !!mediaState.isMuted,
-    duration: mediaState.duration || 0,
+    duration: durationMsRef.current > 0 ? durationMsRef.current / 1000 : mediaState.duration || 0,
+    durationMs: durationMsRef.current || Math.round((mediaState.duration || 0) * 1000),
     currentPosition: Math.max(0, currentPosition),
+    positionMs: Math.round(Math.max(0, currentPosition) * 1000),
+    playbackRate: playbackRateRef.current,
+    lastUpdatedTimeMs: lastRecordedLutRef.current,
     artwork: mediaState.artwork,
     canPlay: !!mediaState.canPlay,
     canPause: !!mediaState.canPause,

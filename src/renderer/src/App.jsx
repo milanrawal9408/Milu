@@ -12,8 +12,14 @@ import ClipboardModule from './components/modules/ClipboardModule.jsx'
 import SystemModule from './components/modules/SystemModule.jsx'
 import WeatherModule from './components/modules/WeatherModule.jsx'
 import CalendarModule from './components/modules/CalendarModule.jsx'
+import NotificationsModule, {
+  getStoredNotifications,
+  saveStoredNotifications
+} from './components/modules/NotificationsModule.jsx'
 import CompactAmbientGlow from './components/CompactAmbientGlow.jsx'
+import NotificationPeekAurora from './components/NotificationPeekAurora.jsx'
 import CompactNowPlaying from './components/CompactNowPlaying.jsx'
+import CompactLyricsPill from './components/CompactLyricsPill.jsx'
 import CompactClipboardToast from './components/CompactClipboardToast.jsx'
 import CompactCalendarAlert from './components/CompactCalendarAlert.jsx'
 import GreetingView from './components/GreetingView.jsx'
@@ -22,6 +28,7 @@ import HardwareHudPill from './components/HardwareHudPill.jsx'
 import { playCalendarChime } from './utils/calendarSound.js'
 import { useStartupGreeting } from './hooks/useStartupGreeting.js'
 import { useMediaSession } from './hooks/useMediaSession.js'
+import { useSyncedLyrics } from './hooks/useSyncedLyrics.js'
 import { usePomodoroFinalCountdown } from './hooks/usePomodoro.js'
 import { pomodoroService } from './services/pomodoroService.js'
 import {
@@ -44,11 +51,11 @@ const PANEL_VARIANTS = {
   },
   collapsed: {
     opacity: 0,
-    y: -8,
+    y: -6,
     scale: 0.98,
     transition: {
-      duration: 0.18,
-      ease: [0.16, 1, 0.3, 1]
+      duration: 0.09,
+      ease: 'easeOut'
     },
     transitionEnd: {
       visibility: 'hidden'
@@ -184,6 +191,10 @@ export default function App() {
   const [isSettingsWindowOpen, setIsSettingsWindowOpen] = useState(false)
   const [direction, setDirection] = useState(1) // 1 for next/right, -1 for prev/left
   const [moduleResetVersion, setModuleResetVersion] = useState(0)
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0)
+  const [notifications, setNotifications] = useState(() => getStoredNotifications())
+  const notificationsRef = useRef(notifications)
+  notificationsRef.current = notifications
 
   const [appearanceMode, setAppearanceMode] = useState(() =>
     bootSettings.appearanceMode === 'gradient' ? 'gradient' : 'subtle'
@@ -221,6 +232,49 @@ export default function App() {
       ? bootSettings.eyeColor
       : DEFAULT_EYE_COLOR
   )
+
+  const [ignoreSnippingTool, setIgnoreSnippingTool] = useState(() => {
+    try {
+      const stored = localStorage.getItem('milu_ignore_snipping_tool')
+      if (stored !== null) return stored === 'true'
+    } catch {}
+    return bootSettings.ignoreSnippingTool !== false
+  })
+  const ignoreSnippingToolRef = useRef(ignoreSnippingTool)
+  useEffect(() => {
+    ignoreSnippingToolRef.current = ignoreSnippingTool
+  }, [ignoreSnippingTool])
+
+  const [showIdleLyrics, setShowIdleLyrics] = useState(() => {
+    try {
+      const stored = localStorage.getItem('milu_show_idle_lyrics')
+      if (stored !== null) return stored === 'true'
+      if (typeof bootSettings.showIdleLyrics === 'boolean') return bootSettings.showIdleLyrics
+    } catch {}
+    return true
+  })
+
+  const [romanizeLyrics, setRomanizeLyrics] = useState(() => {
+    try {
+      const stored = localStorage.getItem('milu_romanize_lyrics')
+      if (stored !== null) return stored === 'true'
+      if (typeof bootSettings.romanizeLyrics === 'boolean') return bootSettings.romanizeLyrics
+    } catch {}
+    return true
+  })
+
+  useEffect(() => {
+    const handleStorage = (e) => {
+      if (e.key === 'milu_show_idle_lyrics' && e.newValue !== null) {
+        setShowIdleLyrics(e.newValue === 'true')
+      }
+      if (e.key === 'milu_romanize_lyrics' && e.newValue !== null) {
+        setRomanizeLyrics(e.newValue === 'true')
+      }
+    }
+    window.addEventListener('storage', handleStorage)
+    return () => window.removeEventListener('storage', handleStorage)
+  }, [])
 
   const hoverToExpandRef = useRef(hoverToExpand)
   hoverToExpandRef.current = hoverToExpand
@@ -290,6 +344,24 @@ export default function App() {
       if (next.enabledModules && typeof next.enabledModules === 'object') {
         setEnabledModules((prev) => ({ ...prev, ...next.enabledModules }))
       }
+      if (typeof next.ignoreSnippingTool === 'boolean') {
+        setIgnoreSnippingTool(next.ignoreSnippingTool)
+        try {
+          localStorage.setItem('milu_ignore_snipping_tool', String(next.ignoreSnippingTool))
+        } catch {}
+      }
+      if (typeof next.showIdleLyrics === 'boolean') {
+        setShowIdleLyrics(next.showIdleLyrics)
+        try {
+          localStorage.setItem('milu_show_idle_lyrics', String(next.showIdleLyrics))
+        } catch {}
+      }
+      if (typeof next.romanizeLyrics === 'boolean') {
+        setRomanizeLyrics(next.romanizeLyrics)
+        try {
+          localStorage.setItem('milu_romanize_lyrics', String(next.romanizeLyrics))
+        } catch {}
+      }
       // Sync Pomodoro notification/sound toggles in real time
       const pomoPatch = {}
       if (typeof next.pomodoroNotifications === 'boolean') {
@@ -333,6 +405,10 @@ export default function App() {
           localStorage.removeItem('milu_weather_config_v1')
         } else if (moduleId === 'calendar') {
           localStorage.removeItem('milu_calendar_events_v1')
+        } else if (moduleId === 'notifications') {
+          localStorage.removeItem('milu_notifications_v1')
+          setNotifications([])
+          setUnreadNotificationsCount(0)
         }
       } catch {}
       setModuleResetVersion((v) => v + 1)
@@ -393,6 +469,8 @@ export default function App() {
   visibleModulesRef.current = visibleModules
 
   const [isExternalFileDragOver, setIsExternalFileDragOver] = useState(false)
+  const isExternalFileDragOverRef = useRef(false)
+  isExternalFileDragOverRef.current = isExternalFileDragOver
   const [pendingShelfDrop, setPendingShelfDrop] = useState(null)
   const pendingShelfDropSeqRef = useRef(0)
 
@@ -458,12 +536,17 @@ export default function App() {
   })
   const [hudPill, setHudPill] = useState({
     active: false,
-    mode: 'volume', // 'volume' | 'brightness' | 'bluetooth' | 'system-toggle'
+    mode: 'volume', // 'volume' | 'brightness' | 'bluetooth' | 'system-toggle' | 'notification'
     data: { level: 50, isMuted: false }
   })
   const hudPillRef = useRef(hudPill)
   hudPillRef.current = hudPill
 
+  const [isNotificationPeekHovered, setIsNotificationPeekHovered] = useState(false)
+  const isNotificationPeekHoveredRef = useRef(false)
+  useEffect(() => {
+    isNotificationPeekHoveredRef.current = isNotificationPeekHovered
+  }, [isNotificationPeekHovered])
   const hudDismissTimerRef = useRef(null)
   const hudMaxCapTimerRef = useRef(null)
   const isHudInteractingRef = useRef(false)
@@ -491,6 +574,7 @@ export default function App() {
     hudDismissTimerRef.current = setTimeout(() => {
       hudDismissTimerRef.current = null
       clearHudMaxCapTimer()
+      setIsNotificationPeekHovered(false)
       setHudPill((prev) => ({ ...prev, active: false }))
     }, delay)
   }
@@ -498,6 +582,7 @@ export default function App() {
   const triggerHudPill = (mode, data, customDismissMs = null) => {
     // Only show HUD pill when in compact/idle state (never while user is navigating an expanded module)
     if (isNavigationOpenRef.current) return
+    setIsNotificationPeekHovered(false)
 
     // Priority 2: Bluetooth device connection/disconnection suppresses volume popups for 2500ms
     if (mode === 'bluetooth') {
@@ -522,8 +607,10 @@ export default function App() {
 
     // Enforce hard maximum display cap (5500ms) on non-dragging HUD popups
     hudMaxCapTimerRef.current = setTimeout(() => {
+      if (isHudInteractingRef.current) return
       hudMaxCapTimerRef.current = null
       isHudInteractingRef.current = false
+      setIsNotificationPeekHovered(false)
       setHudPill((prev) => ({ ...prev, active: false }))
     }, HUD_MAX_DISPLAY_CAP_MS)
   }
@@ -551,6 +638,7 @@ export default function App() {
   useEffect(() => {
     const handleWindowBlur = () => {
       isHudInteractingRef.current = false
+      setIsNotificationPeekHovered(false)
       if (hudPillRef.current.active) {
         clearHudTimer()
         hudDismissTimerRef.current = setTimeout(() => {
@@ -563,6 +651,7 @@ export default function App() {
     const handleVisibilityChange = () => {
       if (document.hidden) {
         isHudInteractingRef.current = false
+        setIsNotificationPeekHovered(false)
         if (hudPillRef.current.active) {
           clearHudTimer()
           hudDismissTimerRef.current = setTimeout(() => {
@@ -678,44 +767,145 @@ export default function App() {
     }
   }, [])
 
-  // Unified navigation open & close actions with synchronous ref and native IPC synchronization
-  const openNavigation = () => {
-    if (openTimeoutRef.current) {
-      clearTimeout(openTimeoutRef.current)
-      openTimeoutRef.current = null
-    }
-    if (leaveTimeoutRef.current) {
-      clearTimeout(leaveTimeoutRef.current)
-      leaveTimeoutRef.current = null
-    }
-    clearClipboardToast()
-    clearCalendarAlert()
-    clearHudTimer()
-    clearHudMaxCapTimer()
-    setHudPill((prev) => ({ ...prev, active: false }))
-    interactionStateRef.current = 'EXPANDED'
-    isNavigationOpenRef.current = true
-    setIsNavigationOpen(true)
-    updateIgnoreMouseEvents(false)
-    window.api?.island?.setExpanded?.(true)
-  }
+  // Subscribe to Windows 11 Toast Notifications
+  useEffect(() => {
+    const unsubNotif = window.api?.notifications?.onNotification?.((notif) => {
+      if (!notif) return
 
-  const closeNavigation = () => {
-    if (openTimeoutRef.current) {
-      clearTimeout(openTimeoutRef.current)
-      openTimeoutRef.current = null
+      // Check Snipping Tool and Milu self-notification suppression rule
+      const primaryId = String(notif.primaryId || '').toLowerCase()
+      const appName = String(notif.appName || '').toLowerCase()
+      const title = String(notif.title || '').toLowerCase()
+      const body = String(notif.body || '').toLowerCase()
+
+      if (primaryId.includes('com.milu.productivityisland') || appName.includes('milu')) {
+        return
+      }
+
+      if (ignoreSnippingToolRef.current) {
+        const isSnippingApp =
+          primaryId.includes('screensketch') ||
+          primaryId.includes('snipping tool') ||
+          primaryId.includes('snippingtool') ||
+          primaryId.includes('screensnip') ||
+          primaryId.includes('screen snipping') ||
+          appName.includes('screensketch') ||
+          appName.includes('snipping tool') ||
+          appName.includes('snippingtool') ||
+          appName.includes('screensnip') ||
+          appName.includes('screen snipping')
+
+        const isSnippingContent =
+          title.includes('screenshot copied to clipboard') ||
+          title.includes('snip saved to clipboard') ||
+          title.includes('markup and share') ||
+          body.includes('screenshot copied to clipboard') ||
+          body.includes('snip saved to clipboard') ||
+          body.includes('markup and share')
+
+        if (isSnippingApp || isSnippingContent) {
+          return
+        }
+      }
+
+      // Normalize safe notification payload with guaranteed unique ID and timestamp
+      const safeNotif = {
+        ...notif,
+        id: notif.id || `notif_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        timestamp: typeof notif.timestamp === 'number' ? notif.timestamp : Date.now()
+      }
+
+      // Synchronously update in-memory React state (single source of truth) & persist to localStorage
+      setNotifications((prev) => {
+        const filtered = prev.filter((item) => item.id !== safeNotif.id)
+        const updated = [safeNotif, ...filtered].slice(0, 50)
+        saveStoredNotifications(updated)
+        return updated
+      })
+
+      // Increment unread count if notifications module is not currently active or island is not open
+      if (!isNavigationOpenRef.current || activeModuleRef.current !== 'notifications') {
+        setUnreadNotificationsCount((c) => c + 1)
+      }
+
+      // Priority Rule: Active Volume, Brightness, and Bluetooth alerts strictly take priority
+      // If hudPill is active and mode is not 'notification', do not interrupt! Store silently.
+      if (isNavigationOpenRef.current) return
+      if (hudPillRef.current?.active && hudPillRef.current?.mode !== 'notification') {
+        return
+      }
+
+      // Trigger compact Style A notification pill with 4200ms auto-dismiss
+      triggerHudPill('notification', safeNotif, 4200)
+    })
+
+    return () => unsubNotif?.()
+  }, [])
+
+  const handleDismissNotification = useCallback((idOrItem) => {
+    if (!idOrItem) return
+    const id = typeof idOrItem === 'object' ? idOrItem.id : idOrItem
+    const notifItem = typeof idOrItem === 'object' ? idOrItem : (notificationsRef.current || []).find((n) => n.id === id)
+
+    // Call native dismiss on Windows Notification Center
+    if (notifItem && window.api?.notifications?.dismiss) {
+      window.api.notifications.dismiss(notifItem)
     }
-    if (leaveTimeoutRef.current) {
-      clearTimeout(leaveTimeoutRef.current)
-      leaveTimeoutRef.current = null
+
+    setNotifications((prev) => {
+      const next = prev.filter((item) => item.id !== id)
+      saveStoredNotifications(next)
+      return next
+    })
+
+    // If active HUD pill belongs to this notification, close HUD pill
+    setHudPill((prev) => {
+      if (prev.active && prev.data?.id === id) {
+        return { ...prev, active: false }
+      }
+      return prev
+    })
+  }, [])
+
+  const handleClearAllNotifications = useCallback(() => {
+    const currentList = notificationsRef.current || []
+    const primaryIds = Array.from(new Set(currentList.map((n) => n.primaryId).filter(Boolean)))
+
+    // Native clear all from Windows Action Center
+    if (window.api?.notifications?.clearAll) {
+      window.api.notifications.clearAll(primaryIds)
     }
-    setIsExternalFileDragOver(false)
-    interactionStateRef.current = 'IDLE'
-    isNavigationOpenRef.current = false
-    setIsNavigationOpen(false)
-    updateIgnoreMouseEvents(true)
-    window.api?.island?.setExpanded?.(false)
-  }
+
+    setNotifications([])
+    saveStoredNotifications([])
+    setUnreadNotificationsCount(0)
+
+    // Also close active HUD pill if it's showing a notification
+    setHudPill((prev) => {
+      if (prev.active && prev.mode === 'notification') {
+        return { ...prev, active: false }
+      }
+      return prev
+    })
+  }, [])
+
+  const handleCopyOtp = useCallback(async (id, code) => {
+    if (!code) return
+    try {
+      if (window.api?.notifications?.copyOtp) {
+        await window.api.notifications.copyOtp(code)
+      } else if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code)
+      }
+    } catch {}
+  }, [])
+
+  // Clear unread notification badge whenever notifications tab is actively viewed in navigation
+  useEffect(() => {
+    if (isNavigationOpen && activeModule === 'notifications') {
+      setUnreadNotificationsCount(0)
+    }
+  }, [isNavigationOpen, activeModule])
 
   // Startup Greeting Sequence Orchestration (Compact Island Sequence)
   const {
@@ -735,12 +925,33 @@ export default function App() {
     isGreetingActiveRef.current = isGreetingActive
   }, [isGreetingActive])
 
+  const [isLyricsOpen, setIsLyricsOpen] = useState(() => {
+    try {
+      const stored = localStorage.getItem('milu_lyrics_open_v1')
+      if (stored !== null) return stored === 'true'
+    } catch {}
+    return false
+  })
+
+  // Persist isLyricsOpen in localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem('milu_lyrics_open_v1', String(isLyricsOpen))
+    } catch {}
+  }, [isLyricsOpen])
+
   // Compact & Expanded Island Dimensions
   const COMPACT_WIDTH = 242
   const NOW_PLAYING_WIDTH = 266.2 // Exactly +10% width expansion for Now Playing
   const GREETING_WIDTH = 300 // Smooth horizontal widening to accommodate greeting text comfortably
+  const IDLE_LYRICS_WIDTH = 420 // Fixed permanent width for live idle lyrics
+  const IDLE_LYRICS_HEIGHT = 48 // Slightly taller fixed height for 2-line wrapped idle lyrics pill
   const EXPANDED_WIDTH = 462
+  const EXPANDED_LYRICS_WIDTH = 680 // Fitted 40% vinyl + 60% lyrics card
   const EXPANDED_HEIGHT = 200 // +10% expanded height increase (182px * 1.10 = 200.2px -> 200px)
+  const NOTIFICATION_PEEK_WIDTH = 462 // Matches Milu Bento expanded island exactly
+  const NOTIFICATION_PEEK_HEIGHT = 148 // Sleek Bento height without OTP
+  const NOTIFICATION_PEEK_HEIGHT_OTP = 184 // Sleek Bento height with integrated OTP strip
 
   // Windows GSMTC Media Session Integration
   const {
@@ -749,8 +960,85 @@ export default function App() {
     isMuted,
     title,
     artist,
+    album,
+    duration,
+    currentPosition,
+    playbackRate,
+    lastUpdatedTimeMs,
     artwork
   } = useMediaSession()
+
+  // Canonical media-presence check (matches MusicModule empty-state detection)
+  const hasActiveMedia = Boolean((hasMedia || (title && title.trim().length > 0)) && title && title.trim().length > 0)
+
+  // LRCLIB Synchronized Lyrics Integration
+  const syncedLyrics = useSyncedLyrics({
+    title,
+    artist,
+    album,
+    duration,
+    isPlaying,
+    currentPosition,
+    playbackRate,
+    lastUpdatedTimeMs,
+    romanizeLyrics
+  })
+  const {
+    status: lyricsStatus,
+    activeLine: activeLyricLine,
+    syncedLines = [],
+    isInstrumentalGap,
+    activeIndex
+  } = syncedLyrics
+
+  // Unified navigation open & close actions with synchronous ref and native IPC synchronization
+  const openNavigation = () => {
+    if (openTimeoutRef.current) {
+      clearTimeout(openTimeoutRef.current)
+      openTimeoutRef.current = null
+    }
+    if (leaveTimeoutRef.current) {
+      clearTimeout(leaveTimeoutRef.current)
+      leaveTimeoutRef.current = null
+    }
+    clearClipboardToast()
+    clearCalendarAlert()
+    clearHudTimer()
+    clearHudMaxCapTimer()
+    setIsNotificationPeekHovered(false)
+    isNotificationPeekHoveredRef.current = false
+    setHudPill((prev) => ({ ...prev, active: false }))
+    interactionStateRef.current = 'EXPANDED'
+    isNavigationOpenRef.current = true
+    setIsNavigationOpen(true)
+    updateIgnoreMouseEvents(false)
+    const willShowExpandedLyrics = Boolean(activeModule === 'music' && isLyricsOpen && hasActiveMedia)
+    window.api?.island?.setBounds?.({
+      mode: 'expanded',
+      width: willShowExpandedLyrics ? EXPANDED_LYRICS_WIDTH : EXPANDED_WIDTH,
+      height: EXPANDED_HEIGHT
+    })
+    window.api?.island?.setExpanded?.(true)
+  }
+
+  const handleOpenNotificationsFromPeek = useCallback(() => {
+    setIsNotificationPeekHovered(false)
+    isNotificationPeekHoveredRef.current = false
+    clearHudTimer()
+    clearHudMaxCapTimer()
+    isHudInteractingRef.current = false
+    setHudPill((prev) => ({ ...prev, active: false }))
+    setActiveModule('notifications')
+    activeModuleRef.current = 'notifications'
+
+    window.api?.island?.setBounds?.({
+      mode: 'expanded',
+      width: EXPANDED_WIDTH,
+      height: EXPANDED_HEIGHT
+    })
+
+    openNavigation()
+  }, [])
 
   // Active Pomodoro Final Countdown State (isolated boolean selector:
   // emits boolean so App.jsx NEVER re-renders every second while Pomodoro is running)
@@ -878,33 +1166,150 @@ export default function App() {
     !showCompactCalendarAlert &&
     clipboardToast !== null
 
+  // Actively playing media with valid media session or non-empty track title
+  const isMediaActivelyPlaying = Boolean((hasMedia || (title && title.trim().length > 0)) && isPlaying && !isMuted)
+
+  // Live Synced Lyrics in compact island shows ONLY when:
+  // 1. User setting isLyricsOpen is true (Music module's Lyrics toggle is actively ON)
+  // 2. User setting showIdleLyrics is true (Settings toggle is enabled)
+  // 3. Media is actively playing (isPlaying === true, hasMedia, !isMuted)
+  // 4. Synced lyrics are loaded (lyricsStatus === 'synced' && syncedLines.length > 0)
+  //    (stays locked through song intros & instrumental breaks with breathing dots, never bouncing back to now-playing)
+  // 5. NO higher-priority state is active (greeting, hudPill, calendarAlert, clipboardToast, pomodoro)
+  const showCompactLyrics =
+    isLyricsOpen &&
+    showIdleLyrics &&
+    !isNavigationOpen &&
+    !isGreetingActive &&
+    hasGreetingCompleted &&
+    isMediaActivelyPlaying &&
+    !hudPill.active &&
+    !showCompactCalendarAlert &&
+    !showCompactClipboardToast &&
+    !showCompactPomodoro &&
+    lyricsStatus === 'synced' &&
+    syncedLines.length > 0
+
   // Now Playing in compact island shows ONLY when:
-  // - A media session exists (hasMedia)
+  // - A media session exists (hasMedia or title)
   // - Playback status is 'playing' (isPlaying)
   // - Audio is not muted (!isMuted)
   // - Island is not expanded (!isNavigationOpen)
   // - Startup greeting sequence has finished (!isGreetingActive && hasGreetingCompleted)
+  // - Not showing compact lyrics (e.g. isLyricsOpen is false OR lyrics not found/unsynced/loading)
+  // - NO higher-priority state is active (greeting, hudPill, calendarAlert, clipboardToast, pomodoro)
   const showCompactNowPlaying =
     !isNavigationOpen &&
     !isGreetingActive &&
     hasGreetingCompleted &&
-    hasMedia &&
-    isPlaying &&
-    !isMuted &&
+    isMediaActivelyPlaying &&
+    !hudPill.active &&
     !showCompactCalendarAlert &&
-    !showCompactClipboardToast
+    !showCompactClipboardToast &&
+    !showCompactPomodoro &&
+    !showCompactLyrics
 
   const compactIslandWidth = (isGreetingWider && showGreetingText && !isWaving)
     ? GREETING_WIDTH
     : hudPill.active
-      ? COMPACT_WIDTH
+      ? (hudPill.mode === 'notification' && hudPill.data?.otpCode ? NOW_PLAYING_WIDTH : COMPACT_WIDTH)
       : showCompactPomodoro
         ? COMPACT_WIDTH
         : showCompactCalendarAlert
           ? NOW_PLAYING_WIDTH
-          : showCompactNowPlaying
-            ? NOW_PLAYING_WIDTH
-            : COMPACT_WIDTH
+          : showCompactLyrics
+            ? IDLE_LYRICS_WIDTH
+            : showCompactNowPlaying
+              ? NOW_PLAYING_WIDTH
+              : COMPACT_WIDTH
+
+  const isNotificationMode = hudPill.active && hudPill.mode === 'notification'
+  const isNotificationPeekExpanded = isNotificationMode && isNotificationPeekHovered
+  const currentIslandWidth = isNotificationPeekExpanded ? NOTIFICATION_PEEK_WIDTH : compactIslandWidth
+  const currentIslandHeight = isNotificationPeekExpanded
+    ? (hudPill.data?.otpCode ? NOTIFICATION_PEEK_HEIGHT_OTP : NOTIFICATION_PEEK_HEIGHT)
+    : showCompactLyrics
+      ? IDLE_LYRICS_HEIGHT
+      : 44
+  const currentEarRadius = isNotificationPeekExpanded ? 15.4 : (showCompactLyrics ? 14.5 : 13.2)
+  const currentBottomRadius = isNotificationPeekExpanded ? 28.6 : (showCompactLyrics ? 26 : 22)
+
+  const currentIslandMode = isNavigationOpen
+    ? 'expanded'
+    : isNotificationPeekExpanded
+      ? 'peek'
+      : hudPill.active
+        ? 'hud'
+        : 'idle'
+
+  const showExpandedLyrics = Boolean(isNavigationOpen && activeModule === 'music' && isLyricsOpen && hasActiveMedia)
+  const currentExpandedWidth = showExpandedLyrics ? EXPANDED_LYRICS_WIDTH : EXPANDED_WIDTH
+
+  const activeBoundsWidth = isNavigationOpen ? currentExpandedWidth : currentIslandWidth
+  const activeBoundsHeight = isNavigationOpen ? EXPANDED_HEIGHT : currentIslandHeight
+
+  // Continuously synchronize authoritative island bounds with main-process window.js cursor poller
+  useEffect(() => {
+    window.api?.island?.setBounds?.({
+      mode: currentIslandMode,
+      width: activeBoundsWidth,
+      height: activeBoundsHeight
+    })
+  }, [currentIslandMode, activeBoundsWidth, activeBoundsHeight])
+
+  const currentIslandWidthRef = useRef(currentIslandWidth)
+  currentIslandWidthRef.current = currentIslandWidth
+  const currentIslandHeightRef = useRef(currentIslandHeight)
+  currentIslandHeightRef.current = currentIslandHeight
+
+  const closeNavigation = () => {
+    if (openTimeoutRef.current) {
+      clearTimeout(openTimeoutRef.current)
+      openTimeoutRef.current = null
+    }
+    if (leaveTimeoutRef.current) {
+      clearTimeout(leaveTimeoutRef.current)
+      leaveTimeoutRef.current = null
+    }
+    isExternalFileDragOverRef.current = false
+    setIsExternalFileDragOver(false)
+    interactionStateRef.current = 'IDLE'
+    isNavigationOpenRef.current = false
+    setIsNavigationOpen(false)
+    updateIgnoreMouseEvents(true)
+    window.api?.island?.setBounds?.({
+      mode: 'idle',
+      width: currentIslandWidthRef.current || currentIslandWidth,
+      height: currentIslandHeightRef.current || currentIslandHeight
+    })
+    window.api?.island?.setExpanded?.(false)
+  }
+
+  const handleActivateNotification = useCallback((notif) => {
+    if (!notif) return
+    window.api?.notifications?.activate?.(notif)
+
+    // Clear and dismiss active compact/peek notification pill
+    clearHudTimer()
+    clearHudMaxCapTimer()
+    isHudInteractingRef.current = false
+    setIsNotificationPeekHovered(false)
+    isNotificationPeekHoveredRef.current = false
+    setHudPill((prev) => ({ ...prev, active: false }))
+
+    // If island is open/expanded in navigation or notifications history, cleanly collapse to idle
+    if (isNavigationOpenRef.current) {
+      closeNavigation()
+    } else {
+      updateIgnoreMouseEvents(true)
+      window.api?.island?.setBounds?.({
+        mode: 'idle',
+        width: currentIslandWidthRef.current || currentIslandWidth,
+        height: currentIslandHeightRef.current || currentIslandHeight
+      })
+      window.api?.island?.setExpanded?.(false)
+    }
+  }, [currentIslandWidth, currentIslandHeight])
 
   // Test & Inspection Hooks
   useEffect(() => {
@@ -923,8 +1328,11 @@ export default function App() {
     window.__MILU_SET_EYE_COLOR = setEyeColor
     window.__MILU_EYE_COLOR = eyeColor
     window.__MILU_HAS_MEDIA = hasMedia
+    window.__MILU_HAS_ACTIVE_MEDIA = hasActiveMedia
     window.__MILU_IS_PLAYING = isPlaying
     window.__MILU_IS_MUTED = isMuted
+    window.__MILU_SHOW_EXPANDED_LYRICS = showExpandedLyrics
+    window.__MILU_IS_LYRICS_OPEN = isLyricsOpen
     window.__MILU_SHOW_COMPACT_NOW_PLAYING = showCompactNowPlaying
     window.__MILU_SHOW_COMPACT_POMODORO = showCompactPomodoro
     window.__MILU_SHOW_COMPACT_CLIPBOARD_TOAST = showCompactClipboardToast
@@ -940,6 +1348,11 @@ export default function App() {
     window.__MILU_POMODORO_REMAINING = pomodoroService.getSnapshot().remainingSeconds
     window.__MILU_POMODORO_STATUS = pomodoroService.getSnapshot().status
     window.__MILU_COMPACT_WIDTH = compactIslandWidth
+    window.__MILU_CURRENT_ISLAND_WIDTH = currentIslandWidth
+    window.__MILU_CURRENT_ISLAND_HEIGHT = currentIslandHeight
+    window.__MILU_IS_NOTIFICATION_PEEK_EXPANDED = isNotificationPeekExpanded
+    window.__MILU_UNREAD_NOTIFICATIONS = unreadNotificationsCount
+    window.__MILU_SET_UNREAD_NOTIFICATIONS = setUnreadNotificationsCount
     window.__MILU_IS_GREETING_WIDER = isGreetingWider
     window.__MILU_SHOW_GREETING_TEXT = showGreetingText
     window.__MILU_IS_GREETING_ACTIVE = isGreetingActive
@@ -947,6 +1360,7 @@ export default function App() {
   }, [
     isNavigationOpen,
     activeModule,
+    unreadNotificationsCount,
     isSettingsWindowOpen,
     visibleModules,
     appearanceMode,
@@ -973,15 +1387,51 @@ export default function App() {
     greetingPhase
   ])
 
-  // Listen for authoritative collapse requests from the native OS cursor reconciler
+  // Listen for authoritative collapse & entry events from native window.js 50ms poller
   useEffect(() => {
-    const cleanup = window.api?.island?.onRequestCollapse?.(() => {
-      // Never collapse during the programmatic startup greeting sequence
+    const cleanupCollapse = window.api?.island?.onCursorOutsideCollapse?.(() => {
+      // Never collapse during startup greeting sequence or external file drag
       if (isGreetingActiveRef.current) return
+      if (isExternalFileDragOverRef.current) return
+      const activeEl = document.activeElement
+      if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
+        return
+      }
       isPointerInsideRef.current = false
-      closeNavigation()
+      if (isNotificationPeekHoveredRef.current) {
+        setIsNotificationPeekHovered(false)
+      }
+      if (isNavigationOpenRef.current) {
+        closeNavigation()
+      }
     })
-    return () => cleanup?.()
+
+    const cleanupRequestCollapse = window.api?.island?.onRequestCollapse?.(() => {
+      if (isGreetingActiveRef.current) return
+      if (isExternalFileDragOverRef.current) return
+      const activeEl = document.activeElement
+      if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
+        return
+      }
+      isPointerInsideRef.current = false
+      if (isNotificationPeekHoveredRef.current) {
+        setIsNotificationPeekHovered(false)
+      }
+      if (isNavigationOpenRef.current) {
+        closeNavigation()
+      }
+    })
+
+    const cleanupEntered = window.api?.island?.onCursorEnteredBounds?.(() => {
+      if (isGreetingActiveRef.current || isNavigationOpenRef.current) return
+      isPointerInsideRef.current = true
+    })
+
+    return () => {
+      cleanupCollapse?.()
+      cleanupRequestCollapse?.()
+      cleanupEntered?.()
+    }
   }, [])
 
   // Keep ref in sync with state for zero-latency event handlers & update click-through
@@ -1035,15 +1485,21 @@ export default function App() {
     const cx = window.innerWidth / 2
     const cy = clientY
     const dx = Math.abs(clientX - cx)
-    const compactHalfWidth = compactIslandWidth / 2 + 13.5
-    return cy >= 0 && cy <= 48 && dx <= compactHalfWidth
+    if (hudPillRef.current?.active && hudPillRef.current?.mode === 'notification') {
+      // Accommodate expanded peek card bounding box (462px wide + ears, up to 188px tall) or compact pill
+      const maxH = hudPillRef.current?.data?.otpCode ? 192 : 156
+      return cy >= 0 && cy <= maxH && dx <= 248
+    }
+    const compactHalfWidth = compactIslandWidth / 2 + 2
+    return cy >= 0 && cy <= (currentIslandHeight + 2) && dx <= compactHalfWidth
   }
 
   const checkInsideExpanded = (clientX, clientY) => {
     const cx = window.innerWidth / 2
     const cy = clientY
     const dx = Math.abs(clientX - cx)
-    return cy >= 0 && cy <= EXPANDED_HEIGHT + 43 && dx <= 265
+    const expandedHalfWidth = (currentExpandedWidth / 2) + 32
+    return cy >= 0 && cy <= EXPANDED_HEIGHT + 43 && dx <= expandedHalfWidth
   }
 
   const checkHitTest = (clientX, clientY) => {
@@ -1218,6 +1674,7 @@ export default function App() {
 
       const { insideAny } = checkHitTest(e.clientX, e.clientY)
       if (!insideAny) {
+        isExternalFileDragOverRef.current = false
         setIsExternalFileDragOver(false)
         return
       }
@@ -1233,6 +1690,7 @@ export default function App() {
         leaveTimeoutRef.current = null
       }
 
+      isExternalFileDragOverRef.current = true
       setIsExternalFileDragOver(true)
 
       if (!isNavigationOpenRef.current) {
@@ -1260,6 +1718,7 @@ export default function App() {
           e.clientY >= window.innerHeight)
       const outsideIsland = !checkHitTest(e.clientX, e.clientY).insideAny
       if (leftWindow || outsideIsland) {
+        isExternalFileDragOverRef.current = false
         setIsExternalFileDragOver(false)
         if (leftWindow) {
           handlePointerLeave()
@@ -1267,6 +1726,7 @@ export default function App() {
       }
     },
     onDrop: (e) => {
+      isExternalFileDragOverRef.current = false
       setIsExternalFileDragOver(false)
       if (!isExternalFileDrag(e)) return
       if (!isShelfEnabledRef.current) return
@@ -1307,6 +1767,7 @@ export default function App() {
       })
     },
     onDragEnd: () => {
+      isExternalFileDragOverRef.current = false
       setIsExternalFileDragOver(false)
     }
   }
@@ -1377,12 +1838,30 @@ export default function App() {
   }
 
   const handleOpenSettingsWindow = () => {
-    window.api?.settings?.openWindow?.()
+    try {
+      window.api?.settings?.openWindow?.()
+    } catch (err) {
+      console.error('[App] Failed to open settings window:', err)
+    }
   }
 
-  // Keyboard navigation when expanded (Left/Right arrows to switch modules)
+  // Keyboard navigation when expanded (Left/Right arrows to switch modules) or Escape collapse
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
+          e.target.blur()
+          return
+        }
+        if (isNotificationPeekHoveredRef.current) {
+          setIsNotificationPeekHovered(false)
+        }
+        if (isNavigationOpenRef.current) {
+          closeNavigation()
+        }
+        return
+      }
+
       if (!isNavigationOpenRef.current) return
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
 
@@ -1390,8 +1869,6 @@ export default function App() {
         handlePrevModule()
       } else if (e.key === 'ArrowRight') {
         handleNextModule()
-      } else if (e.key === 'Escape') {
-        closeNavigation()
       }
     }
 
@@ -1403,7 +1880,14 @@ export default function App() {
   const renderModuleContent = () => {
     switch (activeModule) {
       case 'music':
-        return <MusicModule eyeColor={eyeColor} />
+        return (
+          <MusicModule
+            eyeColor={eyeColor}
+            syncedLyrics={syncedLyrics}
+            isLyricsOpen={showExpandedLyrics}
+            onToggleLyrics={() => setIsLyricsOpen((v) => !v)}
+          />
+        )
       case 'pomodoro':
         return <PomodoroModule />
       case 'todo':
@@ -1426,8 +1910,27 @@ export default function App() {
         return <WeatherModule />
       case 'calendar':
         return <CalendarModule />
+      case 'notifications':
+        return (
+          <NotificationsModule
+            notifications={notifications}
+            onDismissNotification={handleDismissNotification}
+            onClearAllNotifications={handleClearAllNotifications}
+            onCopyOtp={handleCopyOtp}
+            onActivateNotification={handleActivateNotification}
+            eyeColor={eyeColor}
+            onClearUnread={() => setUnreadNotificationsCount(0)}
+          />
+        )
       default:
-        return <MusicModule eyeColor={eyeColor} />
+        return (
+          <MusicModule
+            eyeColor={eyeColor}
+            syncedLyrics={syncedLyrics}
+            isLyricsOpen={showExpandedLyrics}
+            onToggleLyrics={() => setIsLyricsOpen((v) => !v)}
+          />
+        )
     }
   }
 
@@ -1445,33 +1948,68 @@ export default function App() {
       <motion.div
         onClick={handleClickCompact}
         onMouseEnter={() => setIsCompactHovered(true)}
-        onMouseLeave={() => setIsCompactHovered(false)}
+        onMouseLeave={() => {
+          setIsCompactHovered(false)
+          setIsNotificationPeekHovered(false)
+        }}
         initial={false}
         animate={{
-          width: compactIslandWidth
+          width: currentIslandWidth,
+          height: currentIslandHeight,
+          opacity: isNavigationOpen ? 0 : 1
         }}
         transition={{
           duration: 0.28,
           ease: [0.16, 1, 0.3, 1]
         }}
-        style={{ height: 44 }}
+        style={{ height: currentIslandHeight }}
         className={`absolute top-0 left-0 right-0 mx-auto flex items-center justify-center cursor-pointer select-none ${isNavigationOpen ? 'z-10 pointer-events-none' : 'z-30 pointer-events-auto'
           }`}
       >
         <NotchSilhouette
-          width={compactIslandWidth}
-          height={44}
-          earRadius={13.2}
-          bottomRadius={22}
+          width={currentIslandWidth}
+          height={currentIslandHeight}
+          earRadius={currentEarRadius}
+          bottomRadius={currentBottomRadius}
           topBleed={2}
           animateWidth={true}
         />
 
-        {/* Ambient Aurora Lighting along bottom interior edge */}
-        <CompactAmbientGlow
-          isNavigationOpen={isNavigationOpen}
-          enabled={auroraEnabled}
-        />
+        {/* Ambient Aurora Lighting along bottom interior edge (Smooth transition between compact and expanded peek) */}
+        <AnimatePresence initial={false}>
+          {isNotificationPeekExpanded ? (
+            <motion.div
+              key="peek-aurora"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              className="absolute inset-0 pointer-events-none overflow-hidden rounded-b-[28.6px]"
+              style={{ zIndex: 5 }}
+            >
+              <NotificationPeekAurora
+                enabled={auroraEnabled}
+                appearanceMode={appearanceMode}
+              />
+            </motion.div>
+          ) : (
+            <motion.div
+              key="compact-aurora"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              className="absolute inset-0 pointer-events-none"
+              style={{ zIndex: 5 }}
+            >
+              <CompactAmbientGlow
+                isNavigationOpen={isNavigationOpen}
+                enabled={auroraEnabled}
+                bottomRadius={currentBottomRadius}
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Compact Island Content: Greeting, Compact Now Playing, or Living Companion */}
         <motion.div
@@ -1515,12 +2053,30 @@ export default function App() {
                   mode={hudPill.mode}
                   data={hudPill.data}
                   eyeColor={eyeColor}
+                  isExpanded={isNotificationPeekExpanded}
                   onVolumeChange={handleSetVolume}
                   onToggleMute={handleToggleMute}
                   onBrightnessChange={handleSetBrightness}
                   onInteractionStart={handleHudInteractionStart}
                   onInteractionEnd={handleHudInteractionEnd}
-                  onHoverChange={handleHudHoverChange}
+                  onHoverChange={(hovered) => {
+                    handleHudHoverChange(hovered)
+                    if (hudPill.mode === 'notification') {
+                      setIsNotificationPeekHovered(hovered)
+                    }
+                  }}
+                  onDismiss={() => {
+                    setIsNotificationPeekHovered(false)
+                    clearHudTimer()
+                    clearHudMaxCapTimer()
+                    isHudInteractingRef.current = false
+                    if (hudPill.data) {
+                      handleDismissNotification(hudPill.data)
+                    }
+                    setHudPill((prev) => ({ ...prev, active: false }))
+                  }}
+                  onOpenHistory={handleOpenNotificationsFromPeek}
+                  onActivate={handleActivateNotification}
                 />
               </motion.div>
             ) : showCompactPomodoro ? (
@@ -1570,6 +2126,24 @@ export default function App() {
                   companionEnabled={companionEnabled}
                   isPaused={!companionAnimations}
                   item={clipboardToast}
+                />
+              </motion.div>
+            ) : showCompactLyrics ? (
+              <motion.div
+                key="compact-lyrics"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="w-full h-full flex items-center justify-center"
+              >
+                <CompactLyricsPill
+                  text={activeLyricLine?.text}
+                  activeIndex={activeIndex}
+                  artwork={artwork}
+                  eyeColor={eyeColor}
+                  isHovered={isCompactHovered && !isNavigationOpen}
+                  isInstrumental={isInstrumentalGap}
                 />
               </motion.div>
             ) : showCompactNowPlaying ? (
@@ -1636,22 +2210,24 @@ export default function App() {
         animate={isNavigationOpen ? 'expanded' : 'collapsed'}
         data-testid="expanded-island-panel"
         style={{
-          width: EXPANDED_WIDTH,
+          width: currentExpandedWidth,
           height: EXPANDED_HEIGHT,
           pointerEvents: isNavigationOpen ? 'auto' : 'none',
-          visibility: isNavigationOpen ? 'visible' : undefined
+          visibility: isNavigationOpen ? 'visible' : undefined,
+          transition: 'width 0.28s cubic-bezier(0.16, 1, 0.3, 1)'
         }}
-        className={`absolute top-0 left-0 right-0 mx-auto w-[462px] h-[200px] cursor-default select-none ${isNavigationOpen ? 'z-30 pointer-events-auto' : 'z-20 pointer-events-none'
+        className={`absolute top-0 left-0 right-0 mx-auto h-[200px] cursor-default select-none ${isNavigationOpen ? 'z-30 pointer-events-auto' : 'z-20 pointer-events-none'
           }`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Continuous Screen-Attached Notch Silhouette for Expanded 462x200px Panel */}
+        {/* Continuous Screen-Attached Notch Silhouette for Expanded Panel */}
         <NotchSilhouette
-          width={EXPANDED_WIDTH}
+          width={currentExpandedWidth}
           height={EXPANDED_HEIGHT}
           earRadius={15.4}
           bottomRadius={28.6}
           topBleed={2}
+          animateWidth={true}
         />
 
         {/* Main Panel Content Surface */}
@@ -1687,6 +2263,8 @@ export default function App() {
                 onNextModule={handleNextModule}
                 isSettingsOpen={isSettingsWindowOpen}
                 onToggleSettings={handleOpenSettingsWindow}
+                unreadNotificationsCount={unreadNotificationsCount}
+                eyeColor={eyeColor}
               />
             </div>
           </div>

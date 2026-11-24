@@ -5,7 +5,7 @@ import { app } from 'electron'
 import { fileURLToPath } from 'url'
 import { isGreetingPlayed, resetIslandExpandedState } from './ipc/index.js'
 import { getAppSettings } from './settingsStore.js'
-import { applyIslandAlwaysOnTop } from './window.js'
+import { applyIslandAlwaysOnTop, updateHideReason } from './window.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -109,20 +109,9 @@ export function initFullscreenDetection(win) {
     if (!win || win.isDestroyed() || isShuttingDown) return
     isHiddenByFullscreen = false
     logDiagnostics('RESTORE', reason)
-
-    // Restore without stealing focus
-    win.showInactive()
-    // Respect user's alwaysOnTop preference from settings.json (with screen-saver band + moveTop)
-    applyIslandAlwaysOnTop(win, Boolean(getAppSettings().alwaysOnTop))
-
-    // Force compositor invalidation for transparent window DWM surface
-    if (win.webContents) {
-      try {
-        win.webContents.invalidate?.()
-      } catch {}
-      if (!isGreetingPlayed()) {
-        win.webContents.send('greeting:trigger-delayed')
-      }
+    updateHideReason('fullscreen', false, win)
+    if (win.webContents && !isGreetingPlayed()) {
+      win.webContents.send('greeting:trigger-delayed')
     }
   }
 
@@ -130,9 +119,7 @@ export function initFullscreenDetection(win) {
     if (!win || win.isDestroyed() || isShuttingDown) return
     isHiddenByFullscreen = true
     logDiagnostics('HIDE', reason)
-    // Collapse any hover-expanded panel & restore click-through before hiding
-    resetIslandExpandedState(win)
-    win.hide()
+    updateHideReason('fullscreen', true, win)
   }
 
   const scheduleRestart = (exitCode) => {

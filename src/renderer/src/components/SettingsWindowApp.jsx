@@ -48,7 +48,10 @@ const DEFAULT_SETTINGS = {
   notificationsEnabled: true,
   pomodoroNotifications: true,
   pomodoroSound: true,
-  clipboardAutoClearOnQuit: false
+  clipboardAutoClearOnQuit: false,
+  ignoreSnippingTool: true,
+  hideDuringSnipping: true,
+  excludeFromCapture: false
 }
 
 function ToggleSwitch({ checked, onChange, disabled = false, label, testId }) {
@@ -854,6 +857,64 @@ export default function SettingsWindowApp() {
                   Active
                 </span>
               </SettingRow>
+
+              <SettingRow
+                title="Auto-hide during Snipping Tool"
+                description="Temporarily hides Milu while Windows Snipping Tool overlay or screen recorder is active so it never blocks the top-centre snipping bar."
+              >
+                <ToggleSwitch
+                  checked={settings.hideDuringSnipping !== false}
+                  onChange={(val) => {
+                    patchSettings({ hideDuringSnipping: val })
+                    try {
+                      window.api?.window?.setHideDuringSnipping?.(val)
+                    } catch {}
+                  }}
+                  label="Auto-hide during Snipping Tool"
+                  testId="toggle-hide-during-snipping"
+                />
+              </SettingRow>
+
+              <SettingRow
+                title="Exclude Milu from screenshots"
+                description="Prevents Milu from appearing in screen captures, recordings, and window shares (using Windows Content Protection)."
+              >
+                <ToggleSwitch
+                  checked={settings.excludeFromCapture === true}
+                  onChange={(val) => {
+                    patchSettings({ excludeFromCapture: val })
+                    try {
+                      window.api?.window?.setContentProtection?.(val)
+                    } catch {}
+                  }}
+                  label="Exclude Milu from screenshots"
+                  testId="toggle-exclude-from-capture"
+                />
+              </SettingRow>
+
+              <SettingRow
+                title="Show live lyrics in idle pill"
+                description="Display synchronized song lyrics along the compact idle island when music is playing."
+              >
+                <ToggleSwitch
+                  checked={settings.showIdleLyrics !== false}
+                  onChange={(val) => patchSettings({ showIdleLyrics: val })}
+                  label="Show live lyrics in idle pill"
+                  testId="toggle-show-idle-lyrics"
+                />
+              </SettingRow>
+
+              <SettingRow
+                title="Romanize Hindi/Punjabi lyrics (Hinglish)"
+                description="Automatically transliterate Devanagari and Gurmukhi lyrics into natural readable English letters."
+              >
+                <ToggleSwitch
+                  checked={settings.romanizeLyrics !== false}
+                  onChange={(val) => patchSettings({ romanizeLyrics: val })}
+                  label="Romanize Hindi/Punjabi lyrics (Hinglish)"
+                  testId="toggle-romanize-lyrics"
+                />
+              </SettingRow>
             </div>
           </div>
         )
@@ -982,6 +1043,23 @@ export default function SettingsWindowApp() {
                   onChange={(val) => patchSettings({ notificationsEnabled: val })}
                   label="Enable Milu Notifications"
                   testId="toggle-notifications-master"
+                />
+              </SettingRow>
+
+              <SettingRow
+                title="Ignore Snipping Tool alerts"
+                description="Hides Windows screenshot toasts so they don't collide with Milu's Clipboard alerts."
+              >
+                <ToggleSwitch
+                  checked={settings.ignoreSnippingTool !== false}
+                  onChange={(val) => {
+                    patchSettings({ ignoreSnippingTool: val })
+                    try {
+                      localStorage.setItem('milu_ignore_snipping_tool', String(val))
+                    } catch {}
+                  }}
+                  label="Ignore Snipping Tool alerts"
+                  testId="toggle-ignore-snipping-tool"
                 />
               </SettingRow>
 

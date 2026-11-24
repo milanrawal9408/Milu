@@ -3,10 +3,10 @@ import { motion } from 'framer-motion'
 
 /**
  * Continuous Screen-Attached Notch Silhouette
- * Renders the complete mathematically continuous black vector silhouette:
+ * Renders the mathematically continuous 100% pure black vector silhouette:
  * - Outward curved bezel ears (concave fillets) with G1/C1 tangent continuity
  * - Straight vertical flanks
- * - Rounded bottom corners with cubic Bézier circular arc approximation
+ * - Rounded bottom corners with cubic Bézier circular arc approximation (k = 0.55228475)
  * - Subpixel top-bleed extension to eliminate monitor-bezel light fringes
  * - Sculpted obsidian dark-glass internal sheen & feathered curved rim lighting
  * Resolution and DPI independent across all Windows display scaling configurations (100%-200%).
@@ -35,7 +35,7 @@ export default function NotchSilhouette({
   const totalW = W + 2 * s
   const k = 0.55228475 // Exact cubic Bézier circle constant
 
-  // Ear control offsets
+  // Ear control offsets for circular curvature
   const c1 = s * k
   const c2 = s * (1 - k)
 
@@ -69,7 +69,7 @@ export default function NotchSilhouette({
   const svgAnimProps = animateWidth
     ? {
         initial: false,
-        animate: { width: `${totalW}px` },
+        animate: { width: `${totalW}px`, height: `${H}px` },
         transition: pathTransition
       }
     : {}
@@ -112,7 +112,7 @@ export default function NotchSilhouette({
         </linearGradient>
 
         <mask id={topMaskId}>
-          <rect x="0" y={-topBleed} width="100%" height={H + topBleed} fill={`url(#${topMaskGradId})`} />
+          <rect x="0" y={-topBleed} width={totalW} height={H + topBleed} fill={`url(#${topMaskGradId})`} />
         </mask>
 
         {/* Ultra-restrained glossy obsidian dome highlight */}
@@ -179,4 +179,3 @@ export default function NotchSilhouette({
     </SvgComponent>
   )
 }
-

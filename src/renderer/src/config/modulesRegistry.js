@@ -1,4 +1,4 @@
-import { Music2, Timer, CheckSquare, Droplets, FolderDown, ClipboardList, Activity, CloudSun, CalendarDays } from 'lucide-react'
+import { Music2, Timer, CheckSquare, Droplets, FolderDown, ClipboardList, Activity, CloudSun, CalendarDays, Bell } from 'lucide-react'
 import { hexToRgb, isValidHex } from '../components/CompanionEyes.jsx'
 
 export const DEFAULT_ACCENT_COLOR = '#38bdf8'
@@ -86,6 +86,13 @@ export const MODULES_REGISTRY = [
     description: 'Local-first month calendar and daily agenda planner with event tracking.',
     icon: CalendarDays,
     defaultEnabled: false
+  },
+  {
+    id: 'notifications',
+    label: 'Notifications',
+    description: 'Windows 11 notification capture and smart OTP history with one-click copy.',
+    icon: Bell,
+    defaultEnabled: true
   }
 ]
 

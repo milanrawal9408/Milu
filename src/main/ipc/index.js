@@ -1,10 +1,16 @@
 import fs from 'fs'
 import path from 'path'
-import { app, screen, Notification } from 'electron'
+import { app, screen, Notification, clipboard } from 'electron'
 import {
   expandIslandWindow,
   collapseIslandWindow,
-  applyIslandAlwaysOnTop
+  applyIslandAlwaysOnTop,
+  setIslandActiveBounds,
+  getActiveIslandGeometry,
+  setNativeDialogOpen,
+  applyNativeIgnore,
+  setHideDuringSnipping,
+  setContentProtection
 } from '../window.js'
 import { isFullscreenActive } from '../fullscreenDetector.js'
 import { getLatestMediaState, mediaActions } from '../mediaBridge.js'
@@ -60,8 +66,13 @@ import {
   setMasterVolume,
   toggleMasterMute,
   setScreenBrightness,
-  getHardwareHudState
+  getHardwareHudState,
+  sendTestNotification,
+  activateNotification,
+  clearAllNotifications,
+  dismissNotification
 } from '../hardwareHudManager.js'
+import { fetchLyrics } from '../lyricsService.js'
 import { BrowserWindow } from 'electron'
 
 let hasGreetingPlayedInSession = false
@@ -78,11 +89,13 @@ export function resetIslandExpandedState(win = null) {
   }
   if (win && !win.isDestroyed()) {
     try {
-      win.setIgnoreMouseEvents(true)
+      setIslandActiveBounds({ mode: 'idle', width: 220, height: 44 })
+      applyNativeIgnore(win, true)
     } catch {}
     if (win.webContents) {
       try {
         win.webContents.send('island:request-collapse')
+        win.webContents.send('island:cursor-outside-collapse')
       } catch {}
     }
   }
@@ -245,8 +258,16 @@ export function registerIpcHandlers(ipcMain, getWindow) {
       stopSystemMonitoring(true)
     }
     const win = getWindow()
-    if (win && !win.isDestroyed() && typeof patch.alwaysOnTop === 'boolean') {
-      applyIslandAlwaysOnTop(win, next.alwaysOnTop)
+    if (win && !win.isDestroyed()) {
+      if (typeof patch.alwaysOnTop === 'boolean') {
+        applyIslandAlwaysOnTop(win, next.alwaysOnTop)
+      }
+      if (typeof patch.hideDuringSnipping === 'boolean') {
+        setHideDuringSnipping(patch.hideDuringSnipping, win)
+      }
+      if (typeof patch.excludeFromCapture === 'boolean') {
+        setContentProtection(win, patch.excludeFromCapture)
+      }
     }
     return { success: true, settings: next }
   })
@@ -260,6 +281,8 @@ export function registerIpcHandlers(ipcMain, getWindow) {
     const win = getWindow()
     if (win && !win.isDestroyed()) {
       applyIslandAlwaysOnTop(win, next.alwaysOnTop)
+      setHideDuringSnipping(true, win)
+      setContentProtection(win, false)
     }
     return { success: true, settings: next }
   })
@@ -274,8 +297,14 @@ export function registerIpcHandlers(ipcMain, getWindow) {
         stopSystemMonitoring(true)
       }
       const win = getWindow()
-      if (win && !win.isDestroyed() && key === 'alwaysOnTop') {
-        applyIslandAlwaysOnTop(win, next.alwaysOnTop)
+      if (win && !win.isDestroyed()) {
+        if (key === 'alwaysOnTop') {
+          applyIslandAlwaysOnTop(win, next.alwaysOnTop)
+        } else if (key === 'hideDuringSnipping') {
+          setHideDuringSnipping(value, win)
+        } else if (key === 'excludeFromCapture') {
+          setContentProtection(win, value)
+        }
       }
       return { success: true, settings: next }
     }
@@ -388,203 +417,73 @@ export function registerIpcHandlers(ipcMain, getWindow) {
     return win && !win.isDestroyed() ? win.getBounds() : null
   })
 
-  // Dynamic mouse hit-testing, proximity detection & click-through management
-  let isExpanded = false
-  let isNativeDialogOpen = false
-  let cursorMonitorInterval = null
-  let outsideCount = 0
-  let currentRequestedIgnore = true
-  let lastAppliedIgnore = null
-  let lastAppliedForward = null
+  // Window control & content protection handlers
+  ipcMain.handle('window:set-hide-during-snipping', (_event, enabled) => {
+    const win = getWindow()
+    setHideDuringSnipping(enabled, win)
+    updateAppSettings({ hideDuringSnipping: enabled })
+    return true
+  })
 
-  /**
-   * Applies native mouse click-through state to the BrowserWindow.
-   * Strictly caches the last applied (ignore, forward) pair so win.setIgnoreMouseEvents
-   * is ONLY called when the state actually changes, eliminating redundant IPC thrashing.
-   * Calling win.setIgnoreMouseEvents(true) without { forward: true } completely removes
-   * the Windows WH_MOUSE_LL low-level mouse hook, preventing 3D game camera snapping and stutter.
-   */
-  function applyNativeIgnore(win, ignore, forward = false) {
-    if (!win || win.isDestroyed()) return
-    const targetIgnore = Boolean(ignore)
-    const targetForward = targetIgnore ? Boolean(forward) : false
+  ipcMain.handle('window:set-content-protection', (_event, enabled) => {
+    const win = getWindow()
+    setContentProtection(win, enabled)
+    updateAppSettings({ excludeFromCapture: enabled })
+    return true
+  })
 
-    if (lastAppliedIgnore === targetIgnore && lastAppliedForward === targetForward) {
-      return
-    }
-
-    lastAppliedIgnore = targetIgnore
-    lastAppliedForward = targetForward
-
-    try {
-      if (targetIgnore) {
-        if (targetForward) {
-          win.setIgnoreMouseEvents(true, { forward: true })
-        } else {
-          win.setIgnoreMouseEvents(true)
-        }
-      } else {
-        win.setIgnoreMouseEvents(false)
-      }
-    } catch (err) {
-      console.error('[Window] setIgnoreMouseEvents error:', err)
-    }
-  }
-
-  function isCursorInIslandProximity(cursor, bounds) {
-    const localX = cursor.x - bounds.x
-    const localY = cursor.y - bounds.y
-    const notchCenterX = bounds.width / 2
-    const diffX = Math.abs(localX - notchCenterX)
-
-    const mediaState = getLatestMediaState()
-    const isNowPlayingActive =
-      mediaState &&
-      mediaState.hasMedia &&
-      mediaState.status === 'playing' &&
-      !mediaState.isMuted
-    const compactHalfWidth = isNowPlayingActive ? 146 : 122
-    const islandBottom = 48
-
-    // Generous bounding box: y <= islandBottom + 40 and within islandLeft - 40 to islandRight + 40
-    return localY <= islandBottom + 40 && diffX <= compactHalfWidth + 40
-  }
-
+  // Dynamic mouse hit-testing & click-through management
+  // Authoritative hit-testing is performed in window.js (50ms physical cursor poller)
   function resetExpandedState(targetWin = null) {
     const w = targetWin || getWindow()
-    const wasExpanded = isExpanded
-    isExpanded = false
-    currentRequestedIgnore = true
-    outsideCount = 0
+    setIslandActiveBounds({ mode: 'idle', width: 220, height: 44 })
     if (w && !w.isDestroyed()) {
-      applyNativeIgnore(w, true, false)
-      if (wasExpanded && w.webContents) {
+      applyNativeIgnore(w, true)
+      if (w.webContents && !w.webContents.isDestroyed()) {
         try {
           w.webContents.send('island:request-collapse')
+          w.webContents.send('island:cursor-outside-collapse')
         } catch {}
       }
     }
   }
   resetExpandedStateHandler = resetExpandedState
 
-  /**
-   * Lightweight cursor monitor (~60ms tick) that checks physical cursor position.
-   * When collapsed:
-   *  - If cursor is near top island: enables { forward: true } so hover-to-expand is immediate.
-   *  - If cursor is outside top zone (gaming, typing, desktop): disables { forward: true },
-   *    completely unhooking WH_MOUSE_LL.
-   * When expanded:
-   *  - Checks if cursor left the expanded panel for >= 360ms to trigger auto-collapse.
-   */
-  function startCursorMonitor() {
-    if (cursorMonitorInterval) return
-    cursorMonitorInterval = setInterval(() => {
-      const win = getWindow()
-      if (!win || win.isDestroyed()) return
+  ipcMain.on('island:set-bounds', (_event, bounds) => {
+    setIslandActiveBounds(bounds)
+  })
 
-      if (!win.isVisible() || isFullscreenActive()) {
-        if (isExpanded) {
-          resetExpandedState(win)
-        }
-        applyNativeIgnore(win, true, false)
-        return
-      }
-
-      if (isNativeDialogOpen) {
-        outsideCount = 0
-        return
-      }
-
-      let cursor
-      let bounds
-      try {
-        cursor = screen.getCursorScreenPoint()
-        bounds = win.getBounds()
-      } catch {
-        return
-      }
-
-      const localX = cursor.x - bounds.x
-      const localY = cursor.y - bounds.y
-      const notchCenterX = bounds.width / 2
-      const diffX = Math.abs(localX - notchCenterX)
-
-      if (isExpanded) {
-        const insideExpanded = localY >= -20 && localY <= 258 && diffX <= 275
-        if (insideExpanded) {
-          outsideCount = 0
-        } else {
-          outsideCount++
-          if (outsideCount >= 6) {
-            resetExpandedState(win)
-          }
-        }
-        applyNativeIgnore(win, false, false)
-      } else {
-        outsideCount = 0
-        if (!currentRequestedIgnore) {
-          // Renderer requested mouse interaction (e.g. mouse dwelling/clicking inside compact pill)
-          applyNativeIgnore(win, false, false)
-        } else {
-          // Click-through mode: engage forward only when cursor enters top island zone
-          const insideProximity = isCursorInIslandProximity(cursor, bounds)
-          applyNativeIgnore(win, true, insideProximity)
-        }
-      }
-    }, 60)
-  }
-
-  function stopCursorMonitor() {
-    if (cursorMonitorInterval) {
-      clearInterval(cursorMonitorInterval)
-      cursorMonitorInterval = null
-    }
-    outsideCount = 0
-  }
-
-  // Start continuous lightweight cursor monitor
-  startCursorMonitor()
-  app.on('before-quit', stopCursorMonitor)
-
-  ipcMain.on('island:set-ignore-mouse-events', (event, ignore) => {
+  ipcMain.on('island:set-ignore-mouse-events', (_event, ignore) => {
     const win = getWindow()
-    currentRequestedIgnore = Boolean(ignore)
-    if (!currentRequestedIgnore) {
-      applyNativeIgnore(win, false, false)
-    } else {
-      if (win && !win.isDestroyed()) {
-        try {
-          const cursor = screen.getCursorScreenPoint()
-          const bounds = win.getBounds()
-          const insideProximity = isCursorInIslandProximity(cursor, bounds)
-          applyNativeIgnore(win, true, insideProximity)
-        } catch {
-          applyNativeIgnore(win, true, false)
-        }
-      }
+    if (win && !win.isDestroyed()) {
+      applyNativeIgnore(win, ignore)
     }
   })
 
-  ipcMain.on('island:set-expanded', (event, expanded) => {
+  ipcMain.on('island:set-expanded', (_event, expanded) => {
     const win = getWindow()
     if (!win || win.isDestroyed()) return
     if (expanded && (!win.isVisible() || isFullscreenActive())) {
       resetExpandedState(win)
       return
     }
-    isExpanded = Boolean(expanded)
-    currentRequestedIgnore = !isExpanded
-    if (isExpanded) {
-      applyNativeIgnore(win, false, false)
+    const isExp = Boolean(expanded)
+    if (!isExp) {
+      setIslandActiveBounds({
+        mode: 'idle',
+        width: 220,
+        height: 44
+      })
     } else {
-      try {
-        const cursor = screen.getCursorScreenPoint()
-        const bounds = win.getBounds()
-        const insideProximity = isCursorInIslandProximity(cursor, bounds)
-        applyNativeIgnore(win, true, insideProximity)
-      } catch {
-        applyNativeIgnore(win, true, false)
-      }
+      // Do NOT clobber activeIslandGeometry.width back to 462 if already set (e.g. 680px expanded lyrics)
+      const currentWidth = getActiveIslandGeometry()?.width
+      const resolvedWidth = currentWidth && currentWidth >= 462 ? currentWidth : 462
+      setIslandActiveBounds({
+        mode: 'expanded',
+        width: resolvedWidth,
+        height: 200
+      })
+      applyNativeIgnore(win, false)
     }
   })
 
@@ -685,31 +584,27 @@ export function registerIpcHandlers(ipcMain, getWindow) {
   // =========================================================================
   ipcMain.handle('shelf:pick-files', async () => {
     const win = getWindow()
-    isNativeDialogOpen = true
-    outsideCount = 0
+    setNativeDialogOpen(true)
     try {
       return await pickShelfFiles(win)
     } catch (err) {
       console.error('[Shelf] Failed to pick files:', err)
       return { canceled: true, files: [], error: 'Failed to open file dialog' }
     } finally {
-      isNativeDialogOpen = false
-      outsideCount = 0
+      setNativeDialogOpen(false)
     }
   })
 
   ipcMain.handle('shelf:pick-folders', async () => {
     const win = getWindow()
-    isNativeDialogOpen = true
-    outsideCount = 0
+    setNativeDialogOpen(true)
     try {
       return await pickShelfFolders(win)
     } catch (err) {
       console.error('[Shelf] Failed to pick folders:', err)
       return { canceled: true, files: [], error: 'Failed to open folder dialog' }
     } finally {
-      isNativeDialogOpen = false
-      outsideCount = 0
+      setNativeDialogOpen(false)
     }
   })
 
@@ -854,5 +749,39 @@ export function registerIpcHandlers(ipcMain, getWindow) {
   ipcMain.handle('hud:set-brightness', (_event, level) => {
     setScreenBrightness(level)
     return { success: true }
+  })
+
+  // =========================================================================
+  // Windows 11 Notification Pipeline & OTP Copy Handlers
+  // =========================================================================
+  ipcMain.handle('notifications:copy-otp', (_event, code) => {
+    if (code && typeof code === 'string') {
+      clipboard.writeText(code)
+      return true
+    }
+    return false
+  })
+
+  ipcMain.handle('notifications:test', (_event, payload) => {
+    return sendTestNotification(payload)
+  })
+
+  ipcMain.handle('notifications:activate', (_event, notif) => {
+    return activateNotification(notif)
+  })
+
+  ipcMain.handle('notifications:clear-all', (_event, primaryIds) => {
+    return clearAllNotifications(primaryIds)
+  })
+
+  ipcMain.handle('notifications:dismiss', (_event, notif) => {
+    return dismissNotification(notif)
+  })
+
+  // =========================================================================
+  // LRCLIB Synchronized Lyrics Handler
+  // =========================================================================
+  ipcMain.handle('lyrics:fetch', (_event, payload) => {
+    return fetchLyrics(payload)
   })
 }

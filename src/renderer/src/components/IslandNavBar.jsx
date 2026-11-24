@@ -12,6 +12,7 @@ import {
   Activity,
   CloudSun,
   CalendarDays,
+  Bell,
   Settings
 } from 'lucide-react'
 
@@ -24,7 +25,8 @@ export const MODULES = [
   { id: 'clipboard', label: 'Clipboard', icon: ClipboardList },
   { id: 'system', label: 'System', icon: Activity },
   { id: 'weather', label: 'Weather', icon: CloudSun },
-  { id: 'calendar', label: 'Calendar', icon: CalendarDays }
+  { id: 'calendar', label: 'Calendar', icon: CalendarDays },
+  { id: 'notifications', label: 'Notifications', icon: Bell }
 ]
 
 export default function IslandNavBar({
@@ -34,7 +36,9 @@ export default function IslandNavBar({
   onPrevModule,
   onNextModule,
   isSettingsOpen,
-  onToggleSettings
+  onToggleSettings,
+  unreadNotificationsCount = 0,
+  eyeColor = '#38bdf8'
 }) {
   const navModules = Array.isArray(visibleModules) && visibleModules.length > 0 ? visibleModules : MODULES
   const hasMultipleModules = navModules.length > 1
@@ -131,6 +135,18 @@ export default function IslandNavBar({
                     isActive ? '' : 'text-[#B0B5BF] group-hover:text-[#E5E7EB]'
                   }`}
                 />
+
+                {/* Subtle Companion-colored unread indicator dot for Notifications */}
+                {mod.id === 'notifications' && unreadNotificationsCount > 0 && !isActive && (
+                  <span
+                    data-testid="navbar-notifications-unread-dot"
+                    className="absolute top-1 right-1.5 w-1.5 h-1.5 rounded-full pointer-events-none transition-transform"
+                    style={{
+                      backgroundColor: eyeColor || '#38bdf8',
+                      boxShadow: `0 0 5px ${eyeColor || '#38bdf8'}`
+                    }}
+                  />
+                )}
               </motion.button>
             )
           })}

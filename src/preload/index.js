@@ -21,6 +21,17 @@ contextBridge.exposeInMainWorld('api', {
 
   // Namespaced island foundation methods
   island: {
+    setBounds: (bounds) => ipcRenderer.send('island:set-bounds', bounds),
+    onCursorEnteredBounds: (callback) => {
+      const listener = () => callback()
+      ipcRenderer.on('island:cursor-entered-bounds', listener)
+      return () => ipcRenderer.removeListener('island:cursor-entered-bounds', listener)
+    },
+    onCursorOutsideCollapse: (callback) => {
+      const listener = () => callback()
+      ipcRenderer.on('island:cursor-outside-collapse', listener)
+      return () => ipcRenderer.removeListener('island:cursor-outside-collapse', listener)
+    },
     expand: () => ipcRenderer.invoke('island:expand'),
     collapse: () => ipcRenderer.invoke('island:collapse'),
     getBounds: () => ipcRenderer.invoke('island:get-bounds'),
@@ -228,5 +239,31 @@ contextBridge.exposeInMainWorld('api', {
       ipcRenderer.on('hud:system-toggle', listener)
       return () => ipcRenderer.removeListener('hud:system-toggle', listener)
     }
+  },
+
+  // Window control & content protection methods
+  window: {
+    setHideDuringSnipping: (enabled) => ipcRenderer.invoke('window:set-hide-during-snipping', enabled),
+    setContentProtection: (enabled) => ipcRenderer.invoke('window:set-content-protection', enabled)
+  },
+
+  // Windows 11 Notification Pipeline & Smart OTP Copy
+  notifications: {
+    onNotification: (callback) => {
+      if (typeof callback !== 'function') return () => {}
+      const listener = (_event, notif) => callback(notif)
+      ipcRenderer.on('notifications:incoming', listener)
+      return () => ipcRenderer.removeListener('notifications:incoming', listener)
+    },
+    copyOtp: (code) => ipcRenderer.invoke('notifications:copy-otp', code),
+    test: (payload) => ipcRenderer.invoke('notifications:test', payload),
+    activate: (notif) => ipcRenderer.invoke('notifications:activate', notif),
+    clearAll: (primaryIds) => ipcRenderer.invoke('notifications:clear-all', primaryIds),
+    dismiss: (notif) => ipcRenderer.invoke('notifications:dismiss', notif)
+  },
+
+  // LRCLIB Synced Lyrics API
+  lyrics: {
+    fetch: (payload) => ipcRenderer.invoke('lyrics:fetch', payload)
   }
 })

@@ -18,7 +18,8 @@ import { motion } from 'framer-motion'
  */
 export default function CompactAmbientGlow({
   isNavigationOpen = false,
-  enabled = true
+  enabled = true,
+  bottomRadius = 22
 }) {
   return (
     <motion.div
@@ -30,13 +31,23 @@ export default function CompactAmbientGlow({
         duration: 0.2,
         ease: [0.16, 1, 0.3, 1]
       }}
-      className={`absolute inset-0 w-full h-full pointer-events-none overflow-hidden rounded-b-[22px] select-none ${
+      className={`absolute inset-0 w-full h-full pointer-events-none overflow-hidden select-none ${
         isNavigationOpen ? 'milu-paused' : ''
       }`}
-      style={{ zIndex: 5 }}
+      style={{
+        zIndex: 5,
+        borderBottomLeftRadius: `${bottomRadius}px`,
+        borderBottomRightRadius: `${bottomRadius}px`
+      }}
     >
       {enabled ? (
-        <div className="absolute inset-0 w-full h-full pointer-events-none overflow-hidden rounded-b-[22px]">
+        <div
+          className="absolute inset-0 w-full h-full pointer-events-none overflow-hidden"
+          style={{
+            borderBottomLeftRadius: `${bottomRadius}px`,
+            borderBottomRightRadius: `${bottomRadius}px`
+          }}
+        >
           {/* Organic Animated Mask Shaper (Gentle undulation, curved crests & eye dip, zero lines) */}
           <div className="milu-organic-mask-shaper">
             {/* Base Flowing Color Field (Cyan -> Electric Blue -> Violet -> Soft Pink) */}

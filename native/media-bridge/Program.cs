@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using Windows.Foundation;
 using Windows.Media.Control;
 using Windows.Storage.Streams;
@@ -29,8 +30,21 @@ namespace Milu.MediaBridge
         private static string _cachedTrackKey = "";
         private static string _cachedArtworkDataUrl = null;
         private static bool _artworkResolvedForCurrentTrack = false;
+        private static int _artworkAttempts = 0;
+        private static int _trackChangeSeq = 0;
         private static readonly Dictionary<string, string> _genuineArtworkCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private static bool _isRunning = true;
+
+        private static readonly List<GlobalSystemMediaTransportControlsSession> _hookedSessions = new List<GlobalSystemMediaTransportControlsSession>();
+        private static readonly List<object> _hookedTokens = new List<object>();
+
+        private static string _lastEmittedStatus = "none";
+        private static string _lastEmittedTitle = "";
+        private static string _lastEmittedArtist = "";
+        private static string _lastEmittedAlbum = "";
+        private static string _lastEmittedSourceApp = "";
+        private static double _lastEmittedDurationMs = 0.0;
+        private static int _periodicCheckTick = 0;
 
         private static IAudioEndpointVolume _audioEndpointVolume;
         private static AudioNotificationClient _audioCallback;
@@ -68,10 +82,17 @@ namespace Milu.MediaBridge
             };
             stdinThread.Start();
 
-            // Keep main thread alive until shutdown requested
+            // Keep main thread alive until shutdown requested with ~1000ms periodic safety sweep
+            int sweepTick = 0;
             while (_isRunning)
             {
-                Thread.Sleep(500);
+                Thread.Sleep(250);
+                sweepTick++;
+                if (sweepTick >= 4) // every ~1000ms
+                {
+                    sweepTick = 0;
+                    PerformPeriodicSweep();
+                }
             }
 
             Cleanup();
@@ -124,13 +145,13 @@ namespace Milu.MediaBridge
             }
             catch { }
 
-            // 1. If Windows reported candidate is actively playing, that is authoritative
+            // 1. If candidate from GetCurrentSession() is actively playing, prefer it (user interaction focus)
             if (IsSessionPlaying(candidate))
             {
                 return candidate;
             }
 
-            // 2. If currently bound session is STILL actively playing, don't drop it for a non-playing candidate!
+            // 2. If currently bound session is actively playing, keep it (prevents ping-ponging)
             if (IsSessionPlaying(_currentSession))
             {
                 return _currentSession;
@@ -182,8 +203,8 @@ namespace Milu.MediaBridge
             }
             catch { }
 
-            // 7. Fallback to candidate (even if empty)
-            return candidate;
+            // 7. Fallback to candidate or currentSession
+            return candidate ?? _currentSession;
         }
 
         private static void InitializeSessionManager()
@@ -218,6 +239,7 @@ namespace Milu.MediaBridge
                                 Console.Error.WriteLine("[MediaBridge] Subscribed to SessionsChanged event.");
                             }
 
+                            SyncAllSessionListeners();
                             UpdateCurrentSession(FindBestActiveSession());
                         }
                         catch (Exception ex)
@@ -242,6 +264,7 @@ namespace Milu.MediaBridge
                 try
                 {
                     Console.Error.WriteLine("[MediaBridge] Event: CurrentSessionChanged.");
+                    SyncAllSessionListeners();
                     if (_manager != null)
                     {
                         UpdateCurrentSession(FindBestActiveSession());
@@ -266,6 +289,7 @@ namespace Milu.MediaBridge
                 try
                 {
                     Console.Error.WriteLine("[MediaBridge] Event: SessionsChanged.");
+                    SyncAllSessionListeners();
                     if (_manager != null)
                     {
                         UpdateCurrentSession(FindBestActiveSession());
@@ -282,11 +306,10 @@ namespace Milu.MediaBridge
         {
             if (_currentSession != null && newSession != null)
             {
-                string curId = _currentSession.SourceAppUserModelId ?? "";
-                string newId = newSession.SourceAppUserModelId ?? "";
-                if (curId == newId)
+                bool sameSession = object.ReferenceEquals(_currentSession, newSession) || object.Equals(_currentSession, newSession);
+                if (sameSession)
                 {
-                    // Same session app is already bound; keep existing subscriptions and artwork cache
+                    // Same session instance is already bound; keep existing subscriptions and refresh state
                     FetchAndEmitState();
                     return;
                 }
@@ -388,6 +411,9 @@ namespace Milu.MediaBridge
             {
                 Console.Error.WriteLine("[MediaBridge] Event: MediaPropertiesChanged.");
                 _artworkResolvedForCurrentTrack = false;
+                _artworkAttempts = 0;
+                _cachedTrackKey = "";
+                _cachedArtworkDataUrl = null;
                 FetchAndEmitState();
             }
         }
@@ -396,17 +422,167 @@ namespace Milu.MediaBridge
         {
             lock (_syncLock)
             {
-                Console.Error.WriteLine("[MediaBridge] Event: PlaybackInfoChanged.");
-                if (_currentSession != null && !IsSessionPlaying(_currentSession))
+                Console.Error.WriteLine("[MediaBridge] Event: PlaybackInfoChanged on current session.");
+                var bestSession = FindBestActiveSession();
+                if (bestSession != null && (!object.Equals(bestSession, _currentSession) || IsSessionPlaying(bestSession) != IsSessionPlaying(_currentSession)))
                 {
-                    var bestSession = FindBestActiveSession();
-                    if (bestSession != null && bestSession != _currentSession && IsSessionPlaying(bestSession))
-                    {
-                        UpdateCurrentSession(bestSession);
-                        return;
-                    }
+                    UpdateCurrentSession(bestSession);
+                    return;
                 }
                 FetchAndEmitState();
+            }
+        }
+
+        private static void OnAnySessionPlaybackInfoChanged(GlobalSystemMediaTransportControlsSession sender, PlaybackInfoChangedEventArgs args)
+        {
+            lock (_syncLock)
+            {
+                try
+                {
+                    Console.Error.WriteLine("[MediaBridge] Event: AnySession PlaybackInfoChanged.");
+                    var bestSession = FindBestActiveSession();
+                    if (bestSession != null && (!object.Equals(bestSession, _currentSession) || IsSessionPlaying(bestSession) != IsSessionPlaying(_currentSession)))
+                    {
+                        UpdateCurrentSession(bestSession);
+                    }
+                    else
+                    {
+                        FetchAndEmitState();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine("[MediaBridge] Exception in OnAnySessionPlaybackInfoChanged: " + ex.Message);
+                }
+            }
+        }
+
+        private static void SyncAllSessionListeners()
+        {
+            if (_manager == null) return;
+            try
+            {
+                var sessions = _manager.GetSessions();
+                if (sessions == null) return;
+
+                // 1. Hook any new session that isn't hooked yet
+                foreach (var s in sessions)
+                {
+                    if (s == null) continue;
+                    bool alreadyHooked = false;
+                    for (int i = 0; i < _hookedSessions.Count; i++)
+                    {
+                        if (object.Equals(_hookedSessions[i], s))
+                        {
+                            alreadyHooked = true;
+                            break;
+                        }
+                    }
+
+                    if (!alreadyHooked)
+                    {
+                        try
+                        {
+                            var handler = new TypedEventHandler<GlobalSystemMediaTransportControlsSession, PlaybackInfoChangedEventArgs>(OnAnySessionPlaybackInfoChanged);
+                            var addMethod = s.GetType().GetMethod("add_PlaybackInfoChanged");
+                            if (addMethod != null)
+                            {
+                                var token = addMethod.Invoke(s, new object[] { handler });
+                                _hookedSessions.Add(s);
+                                _hookedTokens.Add(token);
+                                Console.Error.WriteLine("[MediaBridge] Hooked PlaybackInfoChanged for session: " + (s.SourceAppUserModelId ?? ""));
+                            }
+                        }
+                        catch { }
+                    }
+                }
+
+                // 2. Unhook any sessions that have been closed/removed
+                for (int i = _hookedSessions.Count - 1; i >= 0; i--)
+                {
+                    var s = _hookedSessions[i];
+                    bool stillExists = false;
+                    foreach (var cs in sessions)
+                    {
+                        if (object.Equals(cs, s))
+                        {
+                            stillExists = true;
+                            break;
+                        }
+                    }
+
+                    if (!stillExists)
+                    {
+                        try
+                        {
+                            var removeMethod = s.GetType().GetMethod("remove_PlaybackInfoChanged");
+                            if (removeMethod != null && _hookedTokens[i] != null)
+                            {
+                                removeMethod.Invoke(s, new object[] { _hookedTokens[i] });
+                            }
+                        }
+                        catch { }
+                        _hookedSessions.RemoveAt(i);
+                        _hookedTokens.RemoveAt(i);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static void PerformPeriodicSweep()
+        {
+            if (_manager == null) return;
+            lock (_syncLock)
+            {
+                try
+                {
+                    SyncAllSessionListeners();
+
+                    var best = FindBestActiveSession();
+                    if (best != null)
+                    {
+                        bool sameSession = _currentSession != null && (object.ReferenceEquals(_currentSession, best) || object.Equals(_currentSession, best));
+                        if (!sameSession)
+                        {
+                            Console.Error.WriteLine("[MediaBridge] Sweep: Switching to active session: " + (best.SourceAppUserModelId ?? ""));
+                            UpdateCurrentSession(best);
+                            return;
+                        }
+                    }
+                    else if (_currentSession != null && !HasMedia(_currentSession))
+                    {
+                        UpdateCurrentSession(null);
+                        return;
+                    }
+
+                    // Check if current session playback status changed without firing an event (Chromium lazy event bug)
+                    if (_currentSession != null)
+                    {
+                        var pb = _currentSession.GetPlaybackInfo();
+                        string curStatus = pb != null ? pb.PlaybackStatus.ToString().ToLowerInvariant() : "none";
+                        if (curStatus != _lastEmittedStatus)
+                        {
+                            Console.Error.WriteLine("[MediaBridge] Sweep: Playback status changed (" + _lastEmittedStatus + " -> " + curStatus + "). Emitting state.");
+                            FetchAndEmitState();
+                        }
+                    }
+
+                    // Periodic safety verification check every ~2000ms while active
+                    _periodicCheckTick++;
+                    if (_periodicCheckTick >= 2)
+                    {
+                        _periodicCheckTick = 0;
+                        if (_currentSession != null && IsSessionPlaying(_currentSession))
+                        {
+                            VerifyActiveSessionProperties();
+                        }
+                    }
+                }
+                catch
+                {
+                    // Silent catch in background sweep
+                }
             }
         }
 
@@ -414,8 +590,92 @@ namespace Milu.MediaBridge
         {
             lock (_syncLock)
             {
+                try
+                {
+                    if (_currentSession != null)
+                    {
+                        var tl = _currentSession.GetTimelineProperties();
+                        if (tl != null)
+                        {
+                            double newDurMs = tl.EndTime.TotalMilliseconds;
+                            if (_lastEmittedDurationMs > 0 && newDurMs > 0 && Math.Abs(newDurMs - _lastEmittedDurationMs) > 1500)
+                            {
+                                Console.Error.WriteLine(string.Format("[MediaBridge] Timeline duration shifted significantly: {0}ms -> {1}ms. Forcing metadata refresh.", _lastEmittedDurationMs, newDurMs));
+                                _artworkResolvedForCurrentTrack = false;
+                                _artworkAttempts = 0;
+                                _cachedTrackKey = "";
+                                _cachedArtworkDataUrl = null;
+                            }
+                        }
+                    }
+                }
+                catch { }
+
                 FetchAndEmitState();
             }
+        }
+
+        private static void VerifyActiveSessionProperties()
+        {
+            if (_currentSession == null) return;
+            try
+            {
+                var tl = _currentSession.GetTimelineProperties();
+                if (tl != null)
+                {
+                    double newDurMs = tl.EndTime.TotalMilliseconds;
+                    if (_lastEmittedDurationMs > 0 && newDurMs > 0 && Math.Abs(newDurMs - _lastEmittedDurationMs) > 1500)
+                    {
+                        Console.Error.WriteLine(string.Format("[MediaBridge] Safety Check: Timeline duration changed from {0}ms to {1}ms. Forcing metadata refresh.", _lastEmittedDurationMs, newDurMs));
+                        _artworkResolvedForCurrentTrack = false;
+                        _artworkAttempts = 0;
+                        _cachedTrackKey = "";
+                        _cachedArtworkDataUrl = null;
+                        FetchAndEmitState();
+                        return;
+                    }
+                }
+
+                var propOp = _currentSession.TryGetMediaPropertiesAsync();
+                propOp.Completed = new AsyncOperationCompletedHandler<GlobalSystemMediaTransportControlsSessionMediaProperties>((info, opStatus) =>
+                {
+                    if (opStatus == AsyncStatus.Completed)
+                    {
+                        lock (_syncLock)
+                        {
+                            try
+                            {
+                                var props = info.GetResults();
+                                if (props != null)
+                                {
+                                    string newTitle = (props.Title ?? "").Trim();
+                                    string newArtist = (props.Artist ?? "").Trim();
+                                    string newAlbum = (props.AlbumTitle ?? "").Trim();
+
+                                    bool titleDiff = newTitle != (_lastEmittedTitle ?? "").Trim();
+                                    bool artistDiff = newArtist != (_lastEmittedArtist ?? "").Trim();
+                                    bool albumDiff = newAlbum != (_lastEmittedAlbum ?? "").Trim();
+
+                                    if (titleDiff || artistDiff || albumDiff)
+                                    {
+                                        Console.Error.WriteLine(string.Format("[MediaBridge] Safety Check: Metadata changed in background ({0} - {1} vs {2} - {3}). Forcing refresh.", _lastEmittedArtist, _lastEmittedTitle, newArtist, newTitle));
+                                        _artworkResolvedForCurrentTrack = false;
+                                        _artworkAttempts = 0;
+                                        _cachedTrackKey = "";
+                                        _cachedArtworkDataUrl = null;
+                                        FetchAndEmitState();
+                                    }
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                Console.Error.WriteLine("[MediaBridge] Error in VerifyActiveSessionProperties: " + ex.Message);
+                            }
+                        }
+                    }
+                });
+            }
+            catch { }
         }
 
         private static void FetchAndEmitState()
@@ -433,6 +693,7 @@ namespace Milu.MediaBridge
                 var timeline = _currentSession.GetTimelineProperties();
 
                 string status = "none";
+                double playbackRate = 1.0;
                 bool canPlay = false;
                 bool canPause = false;
                 bool canNext = false;
@@ -442,6 +703,11 @@ namespace Milu.MediaBridge
                 if (playbackInfo != null)
                 {
                     status = playbackInfo.PlaybackStatus.ToString().ToLowerInvariant();
+                    var rate = playbackInfo.PlaybackRate;
+                    if (rate.HasValue && rate.Value > 0)
+                    {
+                        playbackRate = rate.Value;
+                    }
                     var controls = playbackInfo.Controls;
                     if (controls != null)
                     {
@@ -455,8 +721,32 @@ namespace Milu.MediaBridge
 
                 double duration = timeline != null ? timeline.EndTime.TotalSeconds : 0.0;
                 double position = timeline != null ? timeline.Position.TotalSeconds : 0.0;
+                double durationMs = timeline != null ? timeline.EndTime.TotalMilliseconds : 0.0;
+                double positionMs = timeline != null ? timeline.Position.TotalMilliseconds : 0.0;
                 if (duration < 0) duration = 0.0;
                 if (position < 0) position = 0.0;
+                if (durationMs < 0) durationMs = 0.0;
+                if (positionMs < 0) positionMs = 0.0;
+
+                long lastUpdatedTimeMs = 0;
+                if (timeline != null)
+                {
+                    try
+                    {
+                        var lut = timeline.LastUpdatedTime;
+                        if (lut.Year >= 2000)
+                        {
+                            long lutMs = lut.ToUnixTimeMilliseconds();
+                            long nowUtc = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                            // Accept ONLY if <= 6 hours in past (21,600,000 ms) and <= 5 seconds in future
+                            if (lutMs > 0 && (nowUtc - lutMs) <= 21600000 && lutMs <= (nowUtc + 5000))
+                            {
+                                lastUpdatedTimeMs = lutMs;
+                            }
+                        }
+                    }
+                    catch {}
+                }
 
                 // Async fetch media properties (title, artist, album, thumbnail)
                 var propOp = _currentSession.TryGetMediaPropertiesAsync();
@@ -494,18 +784,23 @@ namespace Milu.MediaBridge
                         // 3. Milu's neutral music artwork placeholder (null)
                         string currentTrackKey = BuildMediaItemKey(sourceApp, title, artist, album);
 
-                        // If track changed, reset per-track artwork state
+                        // If track changed, reset per-track artwork state and schedule retries for async thumbnail loads
                         if (currentTrackKey != _cachedTrackKey)
                         {
                             _cachedTrackKey = currentTrackKey;
                             _cachedArtworkDataUrl = null;
                             _artworkResolvedForCurrentTrack = false;
+                            _artworkAttempts = 0;
+                            _trackChangeSeq++;
+                            int seq = _trackChangeSeq;
+                            ScheduleArtworkRetry(seq, 750);
+                            ScheduleArtworkRetry(seq, 2000);
                         }
 
                         // If artwork was already resolved for this exact track and session, emit immediately without re-reading
                         if (_artworkResolvedForCurrentTrack)
                         {
-                            EmitJson(true, sourceApp, title, artist, album, status, duration, position, canPlay, canPause, canNext, canPrev, canSeek, _cachedArtworkDataUrl);
+                            EmitJson(true, sourceApp, title, artist, album, status, duration, position, canPlay, canPause, canNext, canPrev, canSeek, _cachedArtworkDataUrl, lastUpdatedTimeMs, playbackRate, durationMs, positionMs);
                             return;
                         }
 
@@ -524,6 +819,7 @@ namespace Milu.MediaBridge
                                             _genuineArtworkCache[currentTrackKey] = dataUrl;
                                         }
                                         _cachedArtworkDataUrl = dataUrl;
+                                        _artworkResolvedForCurrentTrack = true;
                                     }
                                     else
                                     {
@@ -534,17 +830,22 @@ namespace Milu.MediaBridge
                                         {
                                             Console.Error.WriteLine("[MediaBridge] Priority 2: Reusing previously cached genuine artwork for: " + title);
                                             _cachedArtworkDataUrl = cachedArt;
+                                            _artworkResolvedForCurrentTrack = true;
                                         }
                                         else
                                         {
                                             // Priority 3: Milu's neutral music artwork placeholder (null)
                                             _cachedArtworkDataUrl = null;
+                                            _artworkAttempts++;
+                                            if (_artworkAttempts >= 4)
+                                            {
+                                                _artworkResolvedForCurrentTrack = true;
+                                            }
                                         }
                                     }
 
                                     _cachedTrackKey = currentTrackKey;
-                                    _artworkResolvedForCurrentTrack = true;
-                                    EmitJson(true, sourceApp, title, artist, album, status, duration, position, canPlay, canPause, canNext, canPrev, canSeek, _cachedArtworkDataUrl);
+                                    EmitJson(true, sourceApp, title, artist, album, status, duration, position, canPlay, canPause, canNext, canPrev, canSeek, _cachedArtworkDataUrl, lastUpdatedTimeMs, playbackRate, durationMs, positionMs);
                                 }
                             });
                         }
@@ -557,16 +858,21 @@ namespace Milu.MediaBridge
                             {
                                 Console.Error.WriteLine("[MediaBridge] Priority 2: Reusing previously cached genuine artwork for: " + title);
                                 _cachedArtworkDataUrl = cachedArt;
+                                _artworkResolvedForCurrentTrack = true;
                             }
                             else
                             {
                                 // Priority 3: Milu's neutral music artwork placeholder (null)
                                 _cachedArtworkDataUrl = null;
+                                _artworkAttempts++;
+                                if (_artworkAttempts >= 4)
+                                {
+                                    _artworkResolvedForCurrentTrack = true;
+                                }
                             }
 
                             _cachedTrackKey = currentTrackKey;
-                            _artworkResolvedForCurrentTrack = true;
-                            EmitJson(true, sourceApp, title, artist, album, status, duration, position, canPlay, canPause, canNext, canPrev, canSeek, _cachedArtworkDataUrl);
+                            EmitJson(true, sourceApp, title, artist, album, status, duration, position, canPlay, canPause, canNext, canPrev, canSeek, _cachedArtworkDataUrl, lastUpdatedTimeMs, playbackRate, durationMs, positionMs);
                         }
                     }
                 });
@@ -576,6 +882,21 @@ namespace Milu.MediaBridge
                 Console.Error.WriteLine("[MediaBridge] Error in FetchAndEmitState: " + ex.Message);
                 EmitEmptyState();
             }
+        }
+
+        private static void ScheduleArtworkRetry(int seq, int delayMs)
+        {
+            Task.Delay(delayMs).ContinueWith(_ =>
+            {
+                lock (_syncLock)
+                {
+                    if (seq == _trackChangeSeq && !_artworkResolvedForCurrentTrack && _currentSession != null)
+                    {
+                        Console.Error.WriteLine(string.Format("[MediaBridge] Retrying artwork resolution for track (seq {0}, delay {1}ms)...", seq, delayMs));
+                        FetchAndEmitState();
+                    }
+                }
+            });
         }
 
         private static string BuildMediaItemKey(string sourceApp, string title, string artist, string album)
@@ -871,8 +1192,18 @@ namespace Milu.MediaBridge
             }
         }
 
-        private static void EmitJson(bool hasMedia, string sourceApp, string title, string artist, string album, string status, double duration, double position, bool canPlay, bool canPause, bool canNext, bool canPrev, bool canSeek, string artwork)
+        private static void EmitJson(bool hasMedia, string sourceApp, string title, string artist, string album, string status, double duration, double position, bool canPlay, bool canPause, bool canNext, bool canPrev, bool canSeek, string artwork, long lastUpdatedTimeMs = 0, double playbackRate = 1.0, double durationMs = 0.0, double positionMs = 0.0)
         {
+            if (playbackRate <= 0.0)
+            {
+                playbackRate = 1.0;
+            }
+            double durMs = durationMs > 0.0 ? durationMs : duration * 1000.0;
+            double posMs = positionMs > 0.0 ? positionMs : position * 1000.0;
+            if (durMs < 0.0) durMs = 0.0;
+            if (posMs < 0.0) posMs = 0.0;
+            if (lastUpdatedTimeMs < 0) lastUpdatedTimeMs = 0;
+
             bool isMuted = GetIsMuted();
             var sb = new StringBuilder(artwork != null ? artwork.Length + 512 : 512);
             sb.Append("{");
@@ -883,7 +1214,11 @@ namespace Milu.MediaBridge
             sb.Append("\"album\":").Append(QuoteString(album)).Append(",");
             sb.Append("\"status\":").Append(QuoteString(status)).Append(",");
             sb.Append("\"duration\":").Append(duration.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)).Append(",");
+            sb.Append("\"durationMs\":").Append(Math.Round(durMs)).Append(",");
             sb.Append("\"position\":").Append(position.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)).Append(",");
+            sb.Append("\"positionMs\":").Append(Math.Round(posMs)).Append(",");
+            sb.Append("\"playbackRate\":").Append(playbackRate.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)).Append(",");
+            sb.Append("\"lastUpdatedTimeMs\":").Append(lastUpdatedTimeMs).Append(",");
             sb.Append("\"canPlay\":").Append(canPlay ? "true" : "false").Append(",");
             sb.Append("\"canPause\":").Append(canPause ? "true" : "false").Append(",");
             sb.Append("\"canNext\":").Append(canNext ? "true" : "false").Append(",");
@@ -894,6 +1229,12 @@ namespace Milu.MediaBridge
             sb.Append("}");
 
             string line = sb.ToString();
+            _lastEmittedStatus = status ?? "none";
+            _lastEmittedTitle = title ?? "";
+            _lastEmittedArtist = artist ?? "";
+            _lastEmittedAlbum = album ?? "";
+            _lastEmittedSourceApp = sourceApp ?? "";
+            _lastEmittedDurationMs = durMs;
             lock (_outputLock)
             {
                 Console.Out.WriteLine(line);
@@ -903,7 +1244,7 @@ namespace Milu.MediaBridge
 
         private static void EmitEmptyState()
         {
-            EmitJson(false, "", "", "", "", "none", 0.0, 0.0, false, false, false, false, false, null);
+            EmitJson(false, "", "", "", "", "none", 0.0, 0.0, false, false, false, false, false, null, 0, 1.0);
         }
 
         private static string QuoteString(string value)
@@ -1156,6 +1497,23 @@ namespace Milu.MediaBridge
             lock (_syncLock)
             {
                 UnsubscribeCurrentSession();
+
+                for (int i = 0; i < _hookedSessions.Count; i++)
+                {
+                    try
+                    {
+                        var s = _hookedSessions[i];
+                        var token = _hookedTokens[i];
+                        if (s != null && token != null)
+                        {
+                            var removeMethod = s.GetType().GetMethod("remove_PlaybackInfoChanged");
+                            if (removeMethod != null) removeMethod.Invoke(s, new object[] { token });
+                        }
+                    }
+                    catch { }
+                }
+                _hookedSessions.Clear();
+                _hookedTokens.Clear();
                 if (_manager != null && _tokenSessionChanged != null)
                 {
                     try
