@@ -382,6 +382,9 @@ class PomodoroService {
     if (this.settings.notificationsEnabled) {
       this.dispatchNotification(completedMode, nextMode)
     }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('milu:companion-react', { detail: { type: 'excited' } }))
+    }
 
     // Evaluate auto-start behaviour
     const nextDuration = this.getDurationSeconds(nextMode)

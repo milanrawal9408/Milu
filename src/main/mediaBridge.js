@@ -3,6 +3,7 @@ import path from 'path'
 import fs from 'fs'
 import { app } from 'electron'
 import { fileURLToPath } from 'url'
+import { bootLog } from './bootLog.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -49,14 +50,16 @@ const stateListeners = new Set()
  */
 export function resolveMediaBridgePath() {
   const candidates = [
-    app.isPackaged ? path.join(process.resourcesPath, 'media-bridge.exe') : null,
-    path.join(process.resourcesPath, 'media-bridge.exe'),
+    path.join(process.resourcesPath || '', 'resources', 'media-bridge.exe'),
+    path.join(process.resourcesPath || '', 'media-bridge.exe'),
     path.join(app.getAppPath(), 'resources/media-bridge.exe'),
-    path.join(process.cwd(), 'resources/media-bridge.exe'),
     path.join(__dirname, '../../resources/media-bridge.exe')
-  ].filter(Boolean)
+  ]
+  if (!app.isPackaged) {
+    candidates.push(path.join(process.cwd(), 'resources/media-bridge.exe'))
+  }
 
-  const found = candidates.find((p) => {
+  const found = candidates.filter(Boolean).find((p) => {
     try {
       return fs.existsSync(p)
     } catch {
@@ -135,19 +138,23 @@ function startBridgeProcess() {
 
   const exePath = resolveMediaBridgePath()
   if (!exePath) {
+    bootLog('MediaBridge', 'Helper binary not found')
     console.warn('[MediaBridge] Helper binary not found. Media integration disabled.')
     broadcastState({ ...DEFAULT_MEDIA_STATE })
     return
   }
 
+  bootLog('MediaBridge', `Spawning helper: ${exePath}`)
   console.log(`[MediaBridge] Spawning native helper: ${exePath}`)
 
   try {
     bridgeProcess = spawn(exePath, [], {
+      cwd: path.dirname(exePath),
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true
     })
   } catch (err) {
+    bootLog('MediaBridge', `Failed to spawn helper: ${err?.message || err}`)
     console.error('[MediaBridge] Failed to spawn helper process:', err)
     scheduleRestart()
     return
@@ -265,6 +272,7 @@ export function initMediaBridge(getWindow) {
 
   app.once('before-quit', handleAppQuit)
   app.once('will-quit', handleAppQuit)
+  return bridgeProcess
 }
 
 /**

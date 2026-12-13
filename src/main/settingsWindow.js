@@ -2,6 +2,7 @@ import { BrowserWindow, screen, shell, app } from 'electron'
 import path from 'path'
 import fs from 'fs'
 import { fileURLToPath } from 'url'
+import { bootLog } from './bootLog.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -18,28 +19,42 @@ function resolvePreloadPath() {
   const candidates = [
     path.join(__dirname, '../preload/index.js'),
     path.join(__dirname, '../preload/index.mjs'),
-    path.join(app.getAppPath(), 'out/preload/index.js'),
-    path.join(process.cwd(), 'out/preload/index.js')
+    path.join(app.getAppPath(), 'out/preload/index.js')
   ]
+  if (!app.isPackaged) {
+    candidates.push(path.join(process.cwd(), 'out/preload/index.js'))
+  }
   return candidates.find((p) => p && fs.existsSync(p)) || candidates[0]
 }
 
 function resolveRendererHtmlPath() {
   const candidates = [
     path.join(__dirname, '../renderer/index.html'),
-    path.join(app.getAppPath(), 'out/renderer/index.html'),
-    path.join(process.cwd(), 'out/renderer/index.html')
+    path.join(app.getAppPath(), 'out/renderer/index.html')
   ]
+  if (!app.isPackaged) {
+    candidates.push(path.join(process.cwd(), 'out/renderer/index.html'))
+  }
   return candidates.find((p) => p && fs.existsSync(p)) || candidates[0]
 }
 
 function resolveIconPath() {
   const candidates = [
-    path.join(process.cwd(), 'resources/icon.png'),
-    path.join(app.getAppPath(), 'resources/icon.png'),
+    path.join(process.resourcesPath || '', 'resources', 'icon.ico'),
+    path.join(process.resourcesPath || '', 'resources', 'icon.png'),
+    path.join(process.resourcesPath || '', 'icon.ico'),
     path.join(process.resourcesPath || '', 'icon.png'),
-    path.join(__dirname, '../../resources/icon.png')
+    path.join(app.getAppPath(), 'resources', 'icon.ico'),
+    path.join(app.getAppPath(), 'resources', 'icon.png'),
+    path.join(__dirname, '../../resources', 'icon.ico'),
+    path.join(__dirname, '../../resources', 'icon.png')
   ]
+  if (!app.isPackaged) {
+    candidates.push(
+      path.join(process.cwd(), 'resources', 'icon.ico'),
+      path.join(process.cwd(), 'resources', 'icon.png')
+    )
+  }
   return candidates.find((p) => p && fs.existsSync(p))
 }
 
@@ -167,35 +182,55 @@ export function openSettingsWindow(initialSection = null) {
     broadcastWindowState(false)
   })
 
+  const query = { window: 'settings' }
+  if (initialSection && typeof initialSection === 'string') {
+    query.section = initialSection
+  }
+
   win.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL) => {
+    bootLog('SettingsWindow', `did-fail-load (${errorCode}): ${errorDescription} url=${validatedURL}`)
     console.error('[Settings] did-fail-load:', errorCode, errorDescription, validatedURL)
     if (!win.isDestroyed()) {
       try {
-        win.loadFile(resolveRendererHtmlPath())
+        win.loadFile(resolveRendererHtmlPath(), { query })
       } catch {}
     }
   })
 
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https:') || url.startsWith('http:')) {
-      shell.openExternal(url)
+  win.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+    // Electron levels: 0=verbose, 1=info, 2=warning, 3=error
+    if (level >= 2) {
+      const levelLabel = level >= 3 ? 'ERROR' : 'WARN'
+      bootLog('SettingsWindow', `renderer ${levelLabel}: ${message} (${sourceId || 'unknown'}:${line || 0})`)
     }
+  })
+
+  win.webContents.on('render-process-gone', (_event, details) => {
+    bootLog('SettingsWindow', `render-process-gone: reason=${details?.reason} exitCode=${details?.exitCode}`)
+    console.error('[Settings] render-process-gone:', details)
+  })
+
+  const openSafeExternalUrl = (rawUrl) => {
+    if (typeof rawUrl !== 'string' || rawUrl.length > 4096) return
+    try {
+      const parsed = new URL(rawUrl)
+      if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.hostname) {
+        shell.openExternal(parsed.toString())
+      }
+    } catch {}
+  }
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    openSafeExternalUrl(url)
     return { action: 'deny' }
   })
 
   win.webContents.on('will-navigate', (event, url) => {
     if (url !== win.webContents.getURL()) {
       event.preventDefault()
-      if (url.startsWith('https:') || url.startsWith('http:')) {
-        shell.openExternal(url)
-      }
+      openSafeExternalUrl(url)
     }
   })
-
-  const query = { window: 'settings' }
-  if (initialSection && typeof initialSection === 'string') {
-    query.section = initialSection
-  }
 
   if (process.env['ELECTRON_RENDERER_URL']) {
     const base = process.env['ELECTRON_RENDERER_URL'].replace(/\/$/, '')

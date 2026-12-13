@@ -69,7 +69,8 @@ export function useMediaSession() {
         ? state.playbackRate
         : 1.0
     const incomingLut = typeof state.lastUpdatedTimeMs === 'number' ? state.lastUpdatedTimeMs : 0
-    const incomingPlaying = state.status === 'playing'
+    const normalizedStatus = String(state.status || state.playbackStatus || 'none').toLowerCase()
+    const incomingPlaying = Boolean(state.isPlaying || normalizedStatus === 'playing')
     const incomingTrackKey = `${(state.title || '').trim()}::${(state.artist || '').trim()}`
 
     const trackChanged = incomingTrackKey !== currentTrackKeyRef.current
@@ -319,8 +320,11 @@ export function useMediaSession() {
     artist: mediaState.artist,
     album: mediaState.album,
     status: mediaState.status,
-    isPlaying: mediaState.status === 'playing',
-    isPaused: mediaState.status === 'paused',
+    isPlaying: Boolean(
+      mediaState.isPlaying ||
+        String(mediaState.status || mediaState.playbackStatus || '').toLowerCase() === 'playing'
+    ),
+    isPaused: String(mediaState.status || mediaState.playbackStatus || '').toLowerCase() === 'paused',
     isMuted: !!mediaState.isMuted,
     duration: durationMsRef.current > 0 ? durationMsRef.current / 1000 : mediaState.duration || 0,
     durationMs: durationMsRef.current || Math.round((mediaState.duration || 0) * 1000),

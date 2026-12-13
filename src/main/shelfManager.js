@@ -3,6 +3,7 @@ import path from 'path'
 import { spawn } from 'child_process'
 import { fileURLToPath } from 'url'
 import { app, dialog, nativeImage, shell } from 'electron'
+import { bootLog } from './bootLog.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -58,6 +59,12 @@ export function normalizeValidFilePath(rawPath) {
     return null
   }
   return normalized
+}
+
+export function isShelfPathRegistered(rawPath) {
+  const normalized = normalizeValidFilePath(rawPath)
+  if (!normalized) return false
+  return registeredPaths.has(toRegistryKey(normalized))
 }
 
 function generateSafeThumbnail(filePath, extLower, sizeBytes) {
@@ -242,13 +249,15 @@ export async function revealShelfFile(rawPath) {
 
 function resolveClipboardHelperPath() {
   const candidates = [
-    path.join(process.cwd(), 'resources/clipboard-helper.exe'),
+    path.join(process.resourcesPath || '', 'resources', 'clipboard-helper.exe'),
+    path.join(process.resourcesPath || '', 'clipboard-helper.exe'),
     path.join(app.getAppPath(), 'resources/clipboard-helper.exe'),
-    path.join(process.resourcesPath, 'resources', 'clipboard-helper.exe'),
-    path.join(process.resourcesPath, 'clipboard-helper.exe'),
     path.join(__dirname, '../../resources/clipboard-helper.exe')
   ]
-  return candidates.find((p) => fs.existsSync(p)) || null
+  if (!app.isPackaged) {
+    candidates.push(path.join(process.cwd(), 'resources/clipboard-helper.exe'))
+  }
+  return candidates.find((p) => p && fs.existsSync(p)) || null
 }
 
 function invokeClipboardHelper(exePath, validPaths) {
@@ -267,10 +276,12 @@ function invokeClipboardHelper(exePath, validPaths) {
     let child
     try {
       child = spawn(exePath, [], {
+        cwd: path.dirname(exePath),
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true
       })
     } catch (err) {
+      bootLog('ShelfManager', `Failed to spawn clipboard helper (${exePath}): ${err?.message || err}`)
       finish({ success: false, code: 'SPAWN_FAILED', error: err?.message || 'Failed to launch clipboard helper' })
       return
     }

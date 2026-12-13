@@ -12,9 +12,11 @@ import {
   ShieldCheck,
   Send,
   Trash2,
-  Check
+  Check,
+  Keyboard
 } from 'lucide-react'
 import CompanionEyes, { isValidHex } from './CompanionEyes.jsx'
+import miluLogoUrl from '../assets/icon.png'
 import {
   MODULES_REGISTRY,
   ACCENT_PRESETS,
@@ -45,13 +47,20 @@ const DEFAULT_SETTINGS = {
   alwaysOnTop: true,
   companionEnabled: true,
   companionAnimations: true,
+  companionExpressive: true,
+  companionMediaAnimations: {
+    groove: true,
+    headphones: true
+  },
   notificationsEnabled: true,
   pomodoroNotifications: true,
   pomodoroSound: true,
   clipboardAutoClearOnQuit: false,
+  toggleHotkey: 'Alt+M',
   ignoreSnippingTool: true,
   hideDuringSnipping: true,
-  excludeFromCapture: false
+  excludeFromCapture: false,
+  openAtLogin: false
 }
 
 function ToggleSwitch({ checked, onChange, disabled = false, label, testId }) {
@@ -187,6 +196,7 @@ function IslandAppearancePreview({ settings }) {
                 isAwake={true}
                 color={settings.eyeColor}
                 isPaused={!settings.companionAnimations}
+                enableExpressiveAnimations={settings.companionExpressive !== false}
               />
             ) : (
               <div
@@ -216,7 +226,138 @@ function IslandAppearancePreview({ settings }) {
   )
 }
 
-export default function SettingsWindowApp() {
+class SettingsErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props)
+    this.state = { error: null }
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error }
+  }
+
+  componentDidCatch(error, info) {
+    console.error('[SettingsWindow] Render Error:', error, info?.componentStack || '')
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div
+          data-testid="settings-error-boundary"
+          className="w-screen h-screen bg-[#0A0B0E] text-[#E5E7EB] flex flex-col items-center justify-center p-8 text-center select-none"
+        >
+          <div className="max-w-md rounded-2xl bg-white/[0.04] border border-white/[0.10] p-6 space-y-4">
+            <h2 className="text-[16px] font-semibold text-white">Milu Settings encountered an error</h2>
+            <p className="text-[12px] text-rose-300 font-mono break-words">
+              {String(this.state.error?.message || this.state.error || 'Unknown error')}
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/35 text-[12px] font-medium text-sky-200 transition-colors cursor-pointer"
+            >
+              Reload Settings
+            </button>
+          </div>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
+function eventToElectronAccelerator(e) {
+  if (!e) return { kind: 'ignore' }
+  const code = e.code || ''
+  const key = e.key || ''
+
+  if (key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+    return { kind: 'cancel' }
+  }
+  if (
+    ['Control', 'Shift', 'Alt', 'Meta', 'OS'].includes(key) ||
+    /^(Control|Shift|Alt|Meta)(Left|Right)?$/.test(code)
+  ) {
+    return { kind: 'modifier-only' }
+  }
+
+  let baseKey = ''
+  if (/^Key[A-Z]$/.test(code)) {
+    baseKey = code.slice(3)
+  } else if (/^Digit[0-9]$/.test(code)) {
+    baseKey = code.slice(5)
+  } else if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) {
+    baseKey = code
+  } else {
+    const codeMap = {
+      Space: 'Space',
+      Tab: 'Tab',
+      Enter: 'Enter',
+      Backspace: 'Backspace',
+      Delete: 'Delete',
+      Insert: 'Insert',
+      Home: 'Home',
+      End: 'End',
+      PageUp: 'PageUp',
+      PageDown: 'PageDown',
+      ArrowUp: 'Up',
+      ArrowDown: 'Down',
+      ArrowLeft: 'Left',
+      ArrowRight: 'Right',
+      Minus: '-',
+      Equal: '=',
+      BracketLeft: '[',
+      BracketRight: ']',
+      Backslash: '\\',
+      Semicolon: ';',
+      Quote: "'",
+      Comma: ',',
+      Period: '.',
+      Slash: '/',
+      Backquote: '`'
+    }
+    baseKey = codeMap[code] || (key.length === 1 ? key.toUpperCase() : '')
+  }
+
+  if (!baseKey) return { kind: 'invalid' }
+
+  const isFnKey = /^F([1-9]|1[0-9]|2[0-4])$/.test(baseKey)
+  const hasModifier = e.ctrlKey || e.altKey || e.shiftKey || e.metaKey
+  if (!hasModifier && !isFnKey) {
+    return { kind: 'need-modifier' }
+  }
+
+  const parts = []
+  if (e.ctrlKey) parts.push('Ctrl')
+  if (e.altKey) parts.push('Alt')
+  if (e.shiftKey) parts.push('Shift')
+  if (e.metaKey) parts.push('Super')
+  parts.push(baseKey)
+  return { kind: 'valid', accelerator: parts.join('+') }
+}
+
+function mergeSettingsWithDefaults(incoming) {
+  if (!incoming || typeof incoming !== 'object') return DEFAULT_SETTINGS
+  return {
+    ...DEFAULT_SETTINGS,
+    ...incoming,
+    accentColor: incoming.accentColor || DEFAULT_ACCENT_COLOR,
+    eyeColor: incoming.eyeColor || DEFAULT_EYE_COLOR,
+    enabledModules: {
+      ...DEFAULT_ENABLED_MODULES,
+      ...(incoming.enabledModules && typeof incoming.enabledModules === 'object'
+        ? incoming.enabledModules
+        : {})
+    },
+    companionMediaAnimations: {
+      groove: incoming?.companionMediaAnimations?.groove ?? true,
+      headphones: incoming?.companionMediaAnimations?.headphones ?? true
+    }
+  }
+}
+
+function SettingsWindowAppInner() {
   const [activeSection, setActiveSection] = useState(() => {
     const param = new URLSearchParams(window.location.search).get('section')
     return SECTIONS.some((s) => s.id === param) ? param : 'appearance'
@@ -225,14 +366,7 @@ export default function SettingsWindowApp() {
     try {
       const synced = window.api?.settings?.getSync?.()
       if (synced && typeof synced === 'object') {
-        return {
-          ...DEFAULT_SETTINGS,
-          ...synced,
-          enabledModules: {
-            ...DEFAULT_ENABLED_MODULES,
-            ...(synced.enabledModules || {})
-          }
-        }
+        return mergeSettingsWithDefaults(synced)
       }
     } catch {}
     return DEFAULT_SETTINGS
@@ -257,6 +391,23 @@ export default function SettingsWindowApp() {
   const [localStats, setLocalStats] = useState(() => readLocalModuleStats())
   const [toast, setToast] = useState(null) // { text, tone }
   const [confirmAction, setConfirmAction] = useState(null) // 'reset-prefs' | 'clear-todo' | 'clear-water' | 'clear-shelf' | 'clear-pomodoro' | null
+  const [isRecordingHotkey, setIsRecordingHotkey] = useState(false)
+  const [hotkeyStatus, setHotkeyStatus] = useState({ registered: true, error: '' })
+  const lastNonEmptyHotkeyRef = useRef(settings.toggleHotkey || 'Alt+M')
+  if (settings.toggleHotkey) {
+    lastNonEmptyHotkeyRef.current = settings.toggleHotkey
+  }
+  const [companionPreviewTrigger, setCompanionPreviewTrigger] = useState(null)
+  const previewIndexRef = useRef(0)
+  const previewSeqRef = useRef(0)
+
+  const handlePreviewCompanionExpression = useCallback(() => {
+    const EXPRESSIONS = ['happy', 'curious', 'wink', 'excited', 'glanceDown', 'sleepy', 'wakeBounce']
+    const type = EXPRESSIONS[previewIndexRef.current % EXPRESSIONS.length]
+    previewIndexRef.current += 1
+    previewSeqRef.current += 1
+    setCompanionPreviewTrigger({ type, id: previewSeqRef.current })
+  }, [])
 
   const toastTimerRef = useRef(null)
 
@@ -292,16 +443,30 @@ export default function SettingsWindowApp() {
     }).catch(() => {})
 
     window.api?.settings?.getAll?.().then((all) => {
-      if (all && typeof all === 'object') setSettings(all)
+      if (all && typeof all === 'object') setSettings(mergeSettingsWithDefaults(all))
+    }).catch(() => {})
+
+    window.api?.settings?.getLoginItemState?.().then((loginState) => {
+      if (loginState?.isPackaged && typeof loginState.openAtLogin === 'boolean') {
+        setSettings((prev) =>
+          prev.openAtLogin === loginState.openAtLogin
+            ? prev
+            : { ...prev, openAtLogin: loginState.openAtLogin }
+        )
+      }
     }).catch(() => {})
 
     window.api?.settings?.getStorageInfo?.().then((info) => {
       if (info) setStorageInfo(info)
     }).catch(() => {})
 
+    window.api?.settings?.getHotkeyStatus?.().then((st) => {
+      if (st && typeof st === 'object') setHotkeyStatus(st)
+    }).catch(() => {})
+
     const unsubChanged = window.api?.settings?.onChanged?.((next) => {
       if (next && typeof next === 'object') {
-        setSettings(next)
+        setSettings(mergeSettingsWithDefaults(next))
       }
     })
     const unsubNav = window.api?.settings?.onNavigateSection?.((section) => {
@@ -314,6 +479,15 @@ export default function SettingsWindowApp() {
       setLocalStats(readLocalModuleStats())
       window.api?.settings?.getStorageInfo?.().then((info) => {
         if (info) setStorageInfo(info)
+      }).catch(() => {})
+      window.api?.settings?.getLoginItemState?.().then((loginState) => {
+        if (loginState?.isPackaged && typeof loginState.openAtLogin === 'boolean') {
+          setSettings((prev) =>
+            prev.openAtLogin === loginState.openAtLogin
+              ? prev
+              : { ...prev, openAtLogin: loginState.openAtLogin }
+          )
+        }
       }).catch(() => {})
     }
     window.addEventListener('focus', refreshStats)
@@ -341,17 +515,71 @@ export default function SettingsWindowApp() {
       ...patch,
       enabledModules: patch.enabledModules
         ? { ...prev.enabledModules, ...patch.enabledModules }
-        : prev.enabledModules
+        : prev.enabledModules,
+      companionMediaAnimations: patch.companionMediaAnimations
+        ? { ...(prev.companionMediaAnimations || {}), ...patch.companionMediaAnimations }
+        : prev.companionMediaAnimations
     }))
     try {
       const res = await window.api?.settings?.update?.(patch)
       if (res?.settings) {
-        setSettings(res.settings)
+        setSettings(mergeSettingsWithDefaults(res.settings))
+      }
+      if ('toggleHotkey' in (patch || {})) {
+        const st = await window.api?.settings?.getHotkeyStatus?.()
+        if (st && typeof st === 'object') {
+          setHotkeyStatus(st)
+          if (res?.settings?.toggleHotkey && st.ok === false && st.error) {
+            showToast(st.error, 'warn')
+          }
+        }
       }
     } catch (err) {
       console.error('Failed to update setting:', err)
     }
-  }, [])
+  }, [showToast])
+
+  // Global Hotkey Recorder lifecycle
+  useEffect(() => {
+    if (!isRecordingHotkey) return undefined
+    void window.api?.settings?.pauseHotkey?.()
+
+    const stopRecording = () => {
+      setIsRecordingHotkey(false)
+      void window.api?.settings?.resumeHotkey?.()
+    }
+
+    const onKeyDown = (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const parsed = eventToElectronAccelerator(e)
+      if (parsed.kind === 'modifier-only') return
+      if (parsed.kind === 'cancel') {
+        stopRecording()
+        return
+      }
+      if (parsed.kind === 'need-modifier') {
+        showToast('Include Ctrl, Alt, or Shift (or use F1-F24)', 'warn')
+        return
+      }
+      if (parsed.kind === 'valid' && parsed.accelerator) {
+        lastNonEmptyHotkeyRef.current = parsed.accelerator
+        setIsRecordingHotkey(false)
+        void window.api?.settings?.resumeHotkey?.()
+        void patchSettings({ toggleHotkey: parsed.accelerator })
+      }
+    }
+
+    const onWindowBlur = () => stopRecording()
+
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('blur', onWindowBlur)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('blur', onWindowBlur)
+      void window.api?.settings?.resumeHotkey?.()
+    }
+  }, [isRecordingHotkey, patchSettings, showToast])
 
   const enabledCount = MODULES_REGISTRY.filter(
     (m) => settings.enabledModules?.[m.id] === true
@@ -413,7 +641,7 @@ export default function SettingsWindowApp() {
     try {
       const res = await window.api?.settings?.resetDefaults?.()
       if (res?.settings) {
-        setSettings(res.settings)
+        setSettings(mergeSettingsWithDefaults(res.settings))
       }
       setConfirmAction(null)
       showToast('Preferences reset to defaults · user data preserved', 'info')
@@ -568,7 +796,7 @@ export default function SettingsWindowApp() {
                       Applies to active navbar indicators, subtle island glow, and Settings controls.
                     </div>
                   </div>
-                  {settings.accentColor.toLowerCase() !== DEFAULT_ACCENT_COLOR && (
+                  {(settings.accentColor || DEFAULT_ACCENT_COLOR).toLowerCase() !== DEFAULT_ACCENT_COLOR && (
                     <button
                       type="button"
                       onClick={() => patchSettings({ accentColor: DEFAULT_ACCENT_COLOR })}
@@ -584,7 +812,7 @@ export default function SettingsWindowApp() {
                   <div className="flex items-center gap-2">
                     {ACCENT_PRESETS.map((preset) => {
                       const active =
-                        settings.accentColor.toLowerCase() === preset.hex.toLowerCase()
+                        (settings.accentColor || DEFAULT_ACCENT_COLOR).toLowerCase() === preset.hex.toLowerCase()
                       return (
                         <button
                           key={preset.hex}
@@ -646,7 +874,7 @@ export default function SettingsWindowApp() {
                       Updates Milu's companion eyes and Music turntable rim accent live.
                     </div>
                   </div>
-                  {settings.eyeColor.toLowerCase() !== DEFAULT_EYE_COLOR && (
+                  {(settings.eyeColor || DEFAULT_EYE_COLOR).toLowerCase() !== DEFAULT_EYE_COLOR && (
                     <button
                       type="button"
                       onClick={() => patchSettings({ eyeColor: DEFAULT_EYE_COLOR })}
@@ -661,7 +889,7 @@ export default function SettingsWindowApp() {
                 <div className="flex items-center justify-between gap-4 flex-wrap">
                   <div className="flex items-center gap-2">
                     {EYE_COLOR_PRESETS.map((preset) => {
-                      const active = settings.eyeColor.toLowerCase() === preset.hex.toLowerCase()
+                      const active = (settings.eyeColor || DEFAULT_EYE_COLOR).toLowerCase() === preset.hex.toLowerCase()
                       return (
                         <button
                           key={preset.hex}
@@ -828,6 +1056,69 @@ export default function SettingsWindowApp() {
               </SettingRow>
 
               <SettingRow
+                title="Global Toggle Hotkey"
+                description={
+                  isRecordingHotkey
+                    ? 'Press any modifier + key combination (Esc to cancel)...'
+                    : settings.toggleHotkey && hotkeyStatus?.ok === false
+                      ? hotkeyStatus.error || 'Shortcut could not be registered; try another combination.'
+                      : 'Expand or collapse Milu from any app on Windows.'
+                }
+              >
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    data-testid="btn-record-hotkey"
+                    onClick={() => setIsRecordingHotkey((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11.5px] font-mono transition-colors cursor-pointer ${
+                      isRecordingHotkey
+                        ? 'bg-sky-500/20 border-sky-400/60 text-sky-200 animate-pulse'
+                        : settings.toggleHotkey && hotkeyStatus?.ok === false
+                          ? 'bg-amber-500/15 border-amber-400/45 text-amber-200'
+                          : 'bg-white/[0.06] hover:bg-white/[0.11] border-white/[0.12] text-[#E5E7EB]'
+                    }`}
+                    title="Click to record a new keyboard shortcut"
+                  >
+                    <Keyboard className="w-3.5 h-3.5 opacity-80" />
+                    <span>
+                      {isRecordingHotkey
+                        ? 'Press keys...'
+                        : settings.toggleHotkey || 'Disabled'}
+                    </span>
+                  </button>
+
+                  {settings.toggleHotkey !== 'Alt+M' && (
+                    <button
+                      type="button"
+                      data-testid="btn-reset-hotkey"
+                      onClick={() => {
+                        setIsRecordingHotkey(false)
+                        lastNonEmptyHotkeyRef.current = 'Alt+M'
+                        patchSettings({ toggleHotkey: 'Alt+M' })
+                      }}
+                      title="Reset shortcut to Alt+M"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.10] border border-white/[0.10] text-[11px] text-[#9CA3AF] hover:text-white transition-colors cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Alt+M
+                    </button>
+                  )}
+
+                  <ToggleSwitch
+                    checked={Boolean(settings.toggleHotkey)}
+                    onChange={(enabled) => {
+                      setIsRecordingHotkey(false)
+                      patchSettings({
+                        toggleHotkey: enabled ? (lastNonEmptyHotkeyRef.current || 'Alt+M') : ''
+                      })
+                    }}
+                    label="Enable Global Toggle Hotkey"
+                    testId="toggle-global-hotkey"
+                  />
+                </div>
+              </SettingRow>
+
+              <SettingRow
                 title="Always on Top"
                 description="Keep Milu floating above standard desktop windows. Genuine fullscreen apps still suppress Milu automatically."
               >
@@ -836,6 +1127,18 @@ export default function SettingsWindowApp() {
                   onChange={(val) => patchSettings({ alwaysOnTop: val })}
                   label="Always on Top"
                   testId="toggle-always-on-top"
+                />
+              </SettingRow>
+
+              <SettingRow
+                title="Launch on Windows Startup"
+                description="Automatically start Milu in the background when you sign in to Windows."
+              >
+                <ToggleSwitch
+                  checked={Boolean(settings.openAtLogin)}
+                  onChange={(val) => patchSettings({ openAtLogin: val })}
+                  label="Launch on Windows Startup"
+                  testId="toggle-open-at-login"
                 />
               </SettingRow>
 
@@ -940,6 +1243,8 @@ export default function SettingsWindowApp() {
                       isAwake={true}
                       color={settings.eyeColor}
                       isPaused={!settings.companionAnimations}
+                      enableExpressiveAnimations={settings.companionExpressive !== false}
+                      reactionTrigger={companionPreviewTrigger}
                     />
                   ) : (
                     <div
@@ -955,12 +1260,25 @@ export default function SettingsWindowApp() {
                   <div className="text-[11.5px] text-[#9CA3AF] mt-0.5">
                     {settings.companionEnabled
                       ? settings.companionAnimations
-                        ? 'Living eyes with subtle blink and gaze animations.'
+                        ? settings.companionExpressive !== false
+                          ? 'Expressive eyes with glances, winks, happy arcs & reactions.'
+                          : 'Minimal blink-only idle eyes.'
                         : 'Static companion eyes (idle animations paused).'
                       : 'Minimal quiet indicator bar on compact island.'}
                   </div>
                 </div>
               </div>
+
+              {settings.companionEnabled && settings.companionAnimations && (
+                <button
+                  type="button"
+                  data-testid="companion-preview-btn"
+                  onClick={handlePreviewCompanionExpression}
+                  className="shrink-0 px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] text-[11px] font-medium text-cyan-200 transition-colors cursor-pointer"
+                >
+                  Preview
+                </button>
+              )}
             </div>
 
             <div className="rounded-xl bg-white/[0.025] border border-white/[0.07] divide-y divide-white/[0.06]">
@@ -989,6 +1307,74 @@ export default function SettingsWindowApp() {
                   testId="toggle-companion-animations"
                 />
               </SettingRow>
+
+              <SettingRow
+                title="Expressive Animations"
+                description="Allow autonomous glances, curious tilts, winks, happy arcs, and reaction feedback. Turn off for minimal blink-only mode."
+                dimmed={!settings.companionEnabled || !settings.companionAnimations}
+              >
+                <ToggleSwitch
+                  checked={settings.companionExpressive !== false}
+                  disabled={!settings.companionEnabled || !settings.companionAnimations}
+                  onChange={(val) => patchSettings({ companionExpressive: val })}
+                  label="Expressive Animations"
+                  testId="toggle-companion-expressive"
+                />
+              </SettingRow>
+
+              <div className="bg-white/[0.015] divide-y divide-white/[0.05]">
+                <div className="px-4 pt-3 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-[#9CA3AF]">
+                  Media Animations
+                </div>
+
+                <SettingRow
+                  title="Head-Bob Groove"
+                  description="Rhythmic side-to-side nod with floating neon music notes while media plays."
+                  dimmed={
+                    !settings.companionEnabled ||
+                    !settings.companionAnimations ||
+                    settings.companionExpressive === false
+                  }
+                >
+                  <ToggleSwitch
+                    checked={settings?.companionMediaAnimations?.groove ?? true}
+                    disabled={
+                      !settings.companionEnabled ||
+                      !settings.companionAnimations ||
+                      settings.companionExpressive === false
+                    }
+                    onChange={(val) =>
+                      patchSettings({ companionMediaAnimations: { groove: val } })
+                    }
+                    label="Head-Bob Groove"
+                    testId="toggle-companion-media-groove"
+                  />
+                </SettingRow>
+
+                <SettingRow
+                  title="Neon Headphones"
+                  description="Minimalist glowing headband arc and ear-cups with a calm sway while media plays."
+                  dimmed={
+                    !settings.companionEnabled ||
+                    !settings.companionAnimations ||
+                    settings.companionExpressive === false
+                  }
+                >
+                  <ToggleSwitch
+                    checked={settings?.companionMediaAnimations?.headphones ?? true}
+                    disabled={
+                      !settings.companionEnabled ||
+                      !settings.companionAnimations ||
+                      settings.companionExpressive === false
+                    }
+                    onChange={(val) =>
+                      patchSettings({ companionMediaAnimations: { headphones: val } })
+                    }
+                    label="Neon Headphones"
+                    testId="toggle-companion-media-headphones"
+                  />
+                </SettingRow>
+              </div>
 
               <div className="p-4 flex items-center justify-between gap-4">
                 <div>
@@ -1306,8 +1692,13 @@ export default function SettingsWindowApp() {
             </div>
 
             <div className="rounded-2xl bg-white/[0.025] border border-white/[0.07] p-6 flex items-center gap-5">
-              <div className="w-[88px] h-[52px] rounded-2xl bg-black border border-white/[0.14] flex items-center justify-center shrink-0 shadow-lg">
-                <CompanionEyes isAwake={true} color={settings.eyeColor} />
+              <div className="w-[88px] h-[52px] rounded-2xl bg-black border border-white/[0.14] flex items-center justify-center shrink-0 shadow-lg overflow-hidden">
+                <img
+                  src={miluLogoUrl}
+                  alt="Milu"
+                  className="w-11 h-11 object-contain select-none"
+                  draggable={false}
+                />
               </div>
               <div>
                 <div className="flex items-center gap-2.5">
@@ -1371,10 +1762,13 @@ export default function SettingsWindowApp() {
         <div className="space-y-5">
           {/* Brand Header */}
           <div className="flex items-center gap-3 px-2 pt-1">
-            <div className="w-10 h-7 rounded-xl bg-black border border-white/[0.14] flex items-center justify-center shrink-0">
-              <div className="scale-[0.75]">
-                <CompanionEyes isAwake={true} color={settings.eyeColor} isPaused={true} />
-              </div>
+            <div className="w-10 h-7 rounded-xl bg-black border border-white/[0.14] flex items-center justify-center shrink-0 overflow-hidden">
+              <img
+                src={miluLogoUrl}
+                alt="Milu"
+                className="w-6 h-6 object-contain select-none"
+                draggable={false}
+              />
             </div>
             <div className="min-w-0">
               <div className="text-[14px] font-semibold text-[#F3F4F6] leading-tight">Milu</div>
@@ -1448,5 +1842,13 @@ export default function SettingsWindowApp() {
         )}
       </main>
     </div>
+  )
+}
+
+export default function SettingsWindowApp() {
+  return (
+    <SettingsErrorBoundary>
+      <SettingsWindowAppInner />
+    </SettingsErrorBoundary>
   )
 }

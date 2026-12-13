@@ -3,19 +3,24 @@ import { motion, AnimatePresence } from 'framer-motion'
 import CompanionEyes, { isValidHex } from './components/CompanionEyes.jsx'
 import NotchSilhouette from './components/NotchSilhouette.jsx'
 import IslandNavBar, { MODULES } from './components/IslandNavBar.jsx'
-import MusicModule from './components/modules/MusicModule.jsx'
-import PomodoroModule from './components/modules/PomodoroModule.jsx'
-import TodoModule from './components/modules/TodoModule.jsx'
-import WaterModule from './components/modules/WaterModule.jsx'
-import ShelfModule from './components/modules/ShelfModule.jsx'
-import ClipboardModule from './components/modules/ClipboardModule.jsx'
-import SystemModule from './components/modules/SystemModule.jsx'
-import WeatherModule from './components/modules/WeatherModule.jsx'
-import CalendarModule from './components/modules/CalendarModule.jsx'
-import NotificationsModule, {
+
+// Lazy-loaded expanded dock modules (keeps idle startup bundle ultra-compact)
+const MusicModule = React.lazy(() => import('./components/modules/MusicModule.jsx'))
+const PomodoroModule = React.lazy(() => import('./components/modules/PomodoroModule.jsx'))
+const TodoModule = React.lazy(() => import('./components/modules/TodoModule.jsx'))
+const WaterModule = React.lazy(() => import('./components/modules/WaterModule.jsx'))
+const ShelfModule = React.lazy(() => import('./components/modules/ShelfModule.jsx'))
+const ConverterModule = React.lazy(() => import('./components/modules/ConverterModule.jsx'))
+const ClipboardModule = React.lazy(() => import('./components/modules/ClipboardModule.jsx'))
+const SystemModule = React.lazy(() => import('./components/modules/SystemModule.jsx'))
+const WeatherModule = React.lazy(() => import('./components/modules/WeatherModule.jsx'))
+const CalendarModule = React.lazy(() => import('./components/modules/CalendarModule.jsx'))
+const NotificationsModule = React.lazy(() => import('./components/modules/NotificationsModule.jsx'))
+
+import {
   getStoredNotifications,
   saveStoredNotifications
-} from './components/modules/NotificationsModule.jsx'
+} from './utils/notificationsStorage.js'
 import CompactAmbientGlow from './components/CompactAmbientGlow.jsx'
 import NotificationPeekAurora from './components/NotificationPeekAurora.jsx'
 import CompactNowPlaying from './components/CompactNowPlaying.jsx'
@@ -24,7 +29,10 @@ import CompactClipboardToast from './components/CompactClipboardToast.jsx'
 import CompactCalendarAlert from './components/CompactCalendarAlert.jsx'
 import GreetingView from './components/GreetingView.jsx'
 import CompactPomodoroCountdown from './components/CompactPomodoroCountdown.jsx'
+import PomodoroAmbientRing from './components/PomodoroAmbientRing.jsx'
 import HardwareHudPill from './components/HardwareHudPill.jsx'
+
+const InlineDropChooser = React.lazy(() => import('./components/InlineDropChooser.jsx'))
 import { playCalendarChime } from './utils/calendarSound.js'
 import { useStartupGreeting } from './hooks/useStartupGreeting.js'
 import { useMediaSession } from './hooks/useMediaSession.js'
@@ -213,7 +221,24 @@ export default function App() {
   const [companionAnimations, setCompanionAnimations] = useState(() =>
     typeof bootSettings.companionAnimations === 'boolean' ? bootSettings.companionAnimations : true
   )
+  const [companionExpressive, setCompanionExpressive] = useState(() =>
+    typeof bootSettings.companionExpressive === 'boolean' ? bootSettings.companionExpressive : true
+  )
+  const [companionMediaAnimations, setCompanionMediaAnimations] = useState(() => ({
+    groove: bootSettings?.companionMediaAnimations?.groove ?? true,
+    headphones: bootSettings?.companionMediaAnimations?.headphones ?? true
+  }))
+  const [companionReaction, setCompanionReaction] = useState(null)
+  const companionReactionSeqRef = useRef(0)
+  const triggerCompanionReaction = useCallback((type = 'excited') => {
+    companionReactionSeqRef.current += 1
+    setCompanionReaction({ type, id: companionReactionSeqRef.current })
+  }, [])
+  const [isCompanionSleeping, setIsCompanionSleeping] = useState(false)
+  const [wakeFromSleepSeq, setWakeFromSleepSeq] = useState(0)
+  const wakeFromSleepSeqRef = useRef(0)
   const [isCompactHovered, setIsCompactHovered] = useState(false)
+  const [cursorProximity, setCursorProximity] = useState({ active: false, x: 0, y: 0 })
 
   // Optional Compact Island Aurora Lighting preference (defaults to enabled)
   const [auroraEnabled, setAuroraEnabled] = useState(() => {
@@ -341,6 +366,15 @@ export default function App() {
       if (typeof next.companionAnimations === 'boolean') {
         setCompanionAnimations(next.companionAnimations)
       }
+      if (typeof next.companionExpressive === 'boolean') {
+        setCompanionExpressive(next.companionExpressive)
+      }
+      if (next.companionMediaAnimations && typeof next.companionMediaAnimations === 'object') {
+        setCompanionMediaAnimations({
+          groove: next.companionMediaAnimations.groove ?? true,
+          headphones: next.companionMediaAnimations.headphones ?? true
+        })
+      }
       if (next.enabledModules && typeof next.enabledModules === 'object') {
         setEnabledModules((prev) => ({ ...prev, ...next.enabledModules }))
       }
@@ -434,6 +468,8 @@ export default function App() {
   const isIgnoringMouseEventsRef = useRef(true)
   const openTimeoutRef = useRef(null)
   const leaveTimeoutRef = useRef(null)
+  const hotkeyOpenedUntilRef = useRef(0)
+  const isHotkeyPinnedOpenRef = useRef(false)
   const lastPointerPosRef = useRef({ x: 0, y: 0 })
 
   // Timing constants (tuned for intentional dynamic island hover & comfortable leave response)
@@ -463,6 +499,9 @@ export default function App() {
   const isShelfEnabled = enabledModules.shelf === true
   const isShelfEnabledRef = useRef(isShelfEnabled)
   isShelfEnabledRef.current = isShelfEnabled
+  const isConverterEnabled = enabledModules.converter === true
+  const isConverterEnabledRef = useRef(isConverterEnabled)
+  isConverterEnabledRef.current = isConverterEnabled
   const activeModuleRef = useRef(activeModule)
   activeModuleRef.current = activeModule
   const visibleModulesRef = useRef(visibleModules)
@@ -473,9 +512,51 @@ export default function App() {
   isExternalFileDragOverRef.current = isExternalFileDragOver
   const [pendingShelfDrop, setPendingShelfDrop] = useState(null)
   const pendingShelfDropSeqRef = useRef(0)
+  const [pendingConverterFiles, setPendingConverterFiles] = useState(null)
+  const pendingConverterSeqRef = useRef(0)
+  const [inlineDropChooser, setInlineDropChooser] = useState(null)
+  const inlineDropChooserRef = useRef(null)
+  inlineDropChooserRef.current = inlineDropChooser
+  const chooserDragDepthRef = useRef(0)
+  const chooserLeaveTimerRef = useRef(null)
 
   const consumePendingShelfDrop = useCallback((dropId) => {
     setPendingShelfDrop((prev) => (prev && prev.id === dropId ? null : prev))
+  }, [])
+
+  const consumePendingConverterFiles = useCallback((dropId) => {
+    setPendingConverterFiles((prev) => (prev && prev.id === dropId ? null : prev))
+  }, [])
+
+  const handleSendShelfToConverter = useCallback((filePaths) => {
+    const validPaths = (Array.isArray(filePaths) ? filePaths : []).filter(
+      (p) => typeof p === 'string' && p.trim().length > 0
+    )
+    if (validPaths.length === 0) return
+
+    const mods = visibleModulesRef.current
+    const curIdx = mods.findIndex((m) => m.id === activeModuleRef.current)
+    const nextIdx = mods.findIndex((m) => m.id === 'converter')
+    if (curIdx !== -1 && nextIdx !== -1) {
+      setDirection(nextIdx >= curIdx ? 1 : -1)
+    }
+
+    activeModuleRef.current = 'converter'
+    setActiveModule('converter')
+    openNavigationRef.current?.()
+    pendingConverterSeqRef.current += 1
+    setPendingConverterFiles({
+      id: pendingConverterSeqRef.current,
+      paths: validPaths
+    })
+  }, [])
+
+  const clearChooserTimers = useCallback(() => {
+    if (chooserLeaveTimerRef.current) {
+      clearTimeout(chooserLeaveTimerRef.current)
+      chooserLeaveTimerRef.current = null
+    }
+    chooserDragDepthRef.current = 0
   }, [])
 
   const clearClipboardToast = () => {
@@ -907,10 +988,11 @@ export default function App() {
     }
   }, [isNavigationOpen, activeModule])
 
-  // Startup Greeting Sequence Orchestration (Compact Island Sequence)
+  // Startup & Wake / Transition Greeting Sequence Orchestration (Compact Island Sequence)
   const {
     greetingPhase,
     greetingText,
+    greetingPeriod,
     isGreetingActive,
     showGreetingText,
     isGreetingExiting,
@@ -918,12 +1000,34 @@ export default function App() {
     isGreetingWider,
     hasGreetingCompleted,
     runSequence: triggerGreeting
-  } = useStartupGreeting()
+  } = useStartupGreeting({ isNavigationOpenRef })
 
   const isGreetingActiveRef = useRef(false)
+  isGreetingActiveRef.current = isGreetingActive
   useEffect(() => {
     isGreetingActiveRef.current = isGreetingActive
   }, [isGreetingActive])
+
+  // Subscribe to lightweight in-renderer companion reaction & OS idle-state events
+  useEffect(() => {
+    const onReact = (e) => {
+      const type = e?.detail?.type
+      if (type) triggerCompanionReaction(type)
+    }
+    window.addEventListener('milu:companion-react', onReact)
+    const unsubIdleState = window.api?.companion?.onIdleState?.((payload) => {
+      if (!payload || typeof payload !== 'object') return
+      setIsCompanionSleeping(Boolean(payload.sleeping))
+      if (payload.wokeFromSleep && !isNavigationOpenRef.current && !isGreetingActiveRef.current) {
+        wakeFromSleepSeqRef.current += 1
+        setWakeFromSleepSeq(wakeFromSleepSeqRef.current)
+      }
+    })
+    return () => {
+      window.removeEventListener('milu:companion-react', onReact)
+      unsubIdleState?.()
+    }
+  }, [triggerCompanionReaction])
 
   const [isLyricsOpen, setIsLyricsOpen] = useState(() => {
     try {
@@ -955,7 +1059,9 @@ export default function App() {
 
   // Windows GSMTC Media Session Integration
   const {
+    mediaState,
     hasMedia,
+    status: mediaStatus,
     isPlaying,
     isMuted,
     title,
@@ -1061,6 +1167,7 @@ export default function App() {
         ...payload,
         seq: clipboardToastSeqRef.current
       })
+      triggerCompanionReaction('excited')
 
       clipboardToastTimerRef.current = setTimeout(() => {
         clipboardToastTimerRef.current = null
@@ -1166,8 +1273,15 @@ export default function App() {
     !showCompactCalendarAlert &&
     clipboardToast !== null
 
-  // Actively playing media with valid media session or non-empty track title
-  const isMediaActivelyPlaying = Boolean((hasMedia || (title && title.trim().length > 0)) && isPlaying && !isMuted)
+  // Actively playing media with valid media session or non-empty track title (case-insensitive status fallback)
+  const isNormalizedPlaying = Boolean(
+    isPlaying ||
+      mediaState?.isPlaying ||
+      String(mediaStatus || mediaState?.playbackStatus || '').toLowerCase() === 'playing'
+  )
+  const isMediaActivelyPlaying = Boolean(
+    (hasMedia || (title && title.trim().length > 0)) && isNormalizedPlaying && !isMuted
+  )
 
   // Live Synced Lyrics in compact island shows ONLY when:
   // 1. User setting isLyricsOpen is true (Music module's Lyrics toggle is actively ON)
@@ -1234,7 +1348,10 @@ export default function App() {
   const currentEarRadius = isNotificationPeekExpanded ? 15.4 : (showCompactLyrics ? 14.5 : 13.2)
   const currentBottomRadius = isNotificationPeekExpanded ? 28.6 : (showCompactLyrics ? 26 : 22)
 
-  const currentIslandMode = isNavigationOpen
+  const isChooserOpen = inlineDropChooser !== null
+  const isLayer2Visible = isNavigationOpen || isChooserOpen
+
+  const currentIslandMode = isLayer2Visible
     ? 'expanded'
     : isNotificationPeekExpanded
       ? 'peek'
@@ -1242,11 +1359,13 @@ export default function App() {
         ? 'hud'
         : 'idle'
 
-  const showExpandedLyrics = Boolean(isNavigationOpen && activeModule === 'music' && isLyricsOpen && hasActiveMedia)
+  const showExpandedLyrics = Boolean(
+    isNavigationOpen && !isChooserOpen && activeModule === 'music' && isLyricsOpen && hasActiveMedia
+  )
   const currentExpandedWidth = showExpandedLyrics ? EXPANDED_LYRICS_WIDTH : EXPANDED_WIDTH
 
-  const activeBoundsWidth = isNavigationOpen ? currentExpandedWidth : currentIslandWidth
-  const activeBoundsHeight = isNavigationOpen ? EXPANDED_HEIGHT : currentIslandHeight
+  const activeBoundsWidth = isLayer2Visible ? currentExpandedWidth : currentIslandWidth
+  const activeBoundsHeight = isLayer2Visible ? EXPANDED_HEIGHT : currentIslandHeight
 
   // Continuously synchronize authoritative island bounds with main-process window.js cursor poller
   useEffect(() => {
@@ -1273,6 +1392,8 @@ export default function App() {
     }
     isExternalFileDragOverRef.current = false
     setIsExternalFileDragOver(false)
+    hotkeyOpenedUntilRef.current = 0
+    isHotkeyPinnedOpenRef.current = false
     interactionStateRef.current = 'IDLE'
     isNavigationOpenRef.current = false
     setIsNavigationOpen(false)
@@ -1390,8 +1511,10 @@ export default function App() {
   // Listen for authoritative collapse & entry events from native window.js 50ms poller
   useEffect(() => {
     const cleanupCollapse = window.api?.island?.onCursorOutsideCollapse?.(() => {
-      // Never collapse during startup greeting sequence or external file drag
+      // Never collapse during startup greeting sequence, inline drop chooser, external file drag, or hotkey grace hold
       if (isGreetingActiveRef.current) return
+      if (Date.now() < hotkeyOpenedUntilRef.current || isHotkeyPinnedOpenRef.current) return
+      if (inlineDropChooserRef.current !== null) return
       if (isExternalFileDragOverRef.current) return
       const activeEl = document.activeElement
       if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
@@ -1408,6 +1531,11 @@ export default function App() {
 
     const cleanupRequestCollapse = window.api?.island?.onRequestCollapse?.(() => {
       if (isGreetingActiveRef.current) return
+      if (inlineDropChooserRef.current !== null) {
+        clearChooserTimers()
+        inlineDropChooserRef.current = null
+        setInlineDropChooser(null)
+      }
       if (isExternalFileDragOverRef.current) return
       const activeEl = document.activeElement
       if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
@@ -1425,6 +1553,35 @@ export default function App() {
     const cleanupEntered = window.api?.island?.onCursorEnteredBounds?.(() => {
       if (isGreetingActiveRef.current || isNavigationOpenRef.current) return
       isPointerInsideRef.current = true
+      updateIgnoreMouseEvents(false)
+      if (
+        !isInitialMountRef.current &&
+        hoverToExpandRef.current &&
+        !hudPillRef.current?.active &&
+        interactionStateRef.current === 'IDLE' &&
+        inlineDropChooserRef.current === null
+      ) {
+        interactionStateRef.current = 'DWELLING'
+        if (openTimeoutRef.current) clearTimeout(openTimeoutRef.current)
+        openTimeoutRef.current = setTimeout(async () => {
+          openTimeoutRef.current = null
+          if (interactionStateRef.current !== 'DWELLING' || !isPointerInsideRef.current) {
+            return
+          }
+          try {
+            const status = await window.api?.island?.getCursorStatus?.()
+            if (status && !status.isInsideCompact && !status.isInsideWindow) {
+              interactionStateRef.current = 'IDLE'
+              isPointerInsideRef.current = false
+              updateIgnoreMouseEvents(true)
+              return
+            }
+          } catch {}
+          if (interactionStateRef.current === 'DWELLING' && isPointerInsideRef.current) {
+            openNavigation()
+          }
+        }, OPEN_DWELL_MS)
+      }
     })
 
     return () => {
@@ -1467,6 +1624,32 @@ export default function App() {
     return () => clearTimeout(startupTimer)
   }, [])
 
+  // Silent Post-Paint Pre-Warming: quietly prefetches expanded module chunks during idle time
+  // so startup paints fast AND the user's first hover-open feels instantaneous with zero flicker
+  useEffect(() => {
+    const prewarmModules = () => {
+      // Primary expanded module (Music)
+      import('./components/modules/MusicModule.jsx')
+      // Stagger remaining common modules lightly
+      const timer = setTimeout(() => {
+        import('./components/modules/PomodoroModule.jsx')
+        import('./components/modules/ShelfModule.jsx')
+        import('./components/modules/NotificationsModule.jsx')
+      }, 500)
+      return () => clearTimeout(timer)
+    }
+
+    const idleTimer = setTimeout(() => {
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(prewarmModules, { timeout: 3000 })
+      } else {
+        prewarmModules()
+      }
+    }, 1500)
+
+    return () => clearTimeout(idleTimer)
+  }, [])
+
   // Cleanup timers on unmount
   useEffect(() => {
     return () => {
@@ -1504,7 +1687,9 @@ export default function App() {
 
   const checkHitTest = (clientX, clientY) => {
     const insideCompact = checkInsideCompact(clientX, clientY)
-    const insideExpanded = isNavigationOpenRef.current && checkInsideExpanded(clientX, clientY)
+    const insideExpanded =
+      (isNavigationOpenRef.current || inlineDropChooserRef.current !== null) &&
+      checkInsideExpanded(clientX, clientY)
     return {
       insideCompact,
       insideExpanded,
@@ -1519,8 +1704,17 @@ export default function App() {
     lastPointerPosRef.current = { x: e.clientX, y: e.clientY }
     const { insideCompact, insideAny } = checkHitTest(e.clientX, e.clientY)
 
+    // While Inline Drop Chooser is active, pause hover-dwell & auto-collapse timers cleanly
+    if (inlineDropChooserRef.current !== null) {
+      updateIgnoreMouseEvents(!insideAny)
+      return
+    }
+
     if (insideAny) {
       isPointerInsideRef.current = true
+      if (isHotkeyPinnedOpenRef.current && Date.now() >= hotkeyOpenedUntilRef.current) {
+        isHotkeyPinnedOpenRef.current = false
+      }
 
       // Rapid re-entry during leave grace period: cancel collapse immediately & stay open
       if (interactionStateRef.current === 'LEAVING') {
@@ -1581,8 +1775,11 @@ export default function App() {
         return
       }
 
-      // If expanded, cursor left: schedule collapse with leave delay
+      // If expanded, cursor left: schedule collapse with leave delay (respecting hotkey grace hold)
       if (interactionStateRef.current === 'EXPANDED') {
+        if (Date.now() < hotkeyOpenedUntilRef.current || isHotkeyPinnedOpenRef.current) {
+          return
+        }
         interactionStateRef.current = 'LEAVING'
         if (leaveTimeoutRef.current) clearTimeout(leaveTimeoutRef.current)
         leaveTimeoutRef.current = setTimeout(() => {
@@ -1621,6 +1818,8 @@ export default function App() {
 
   const handlePointerLeave = () => {
     isPointerInsideRef.current = false
+    if (inlineDropChooserRef.current !== null) return
+    if (Date.now() < hotkeyOpenedUntilRef.current || isHotkeyPinnedOpenRef.current) return
 
     if (interactionStateRef.current === 'DWELLING') {
       if (openTimeoutRef.current) {
@@ -1662,18 +1861,97 @@ export default function App() {
     }
   }, [])
 
-  // Global OS file-drag coordination: auto-expands Milu and switches to Quick File Shelf
-  // on both dragenter and dragover (handles Windows click-through transitions reliably)
-  // and funnels the drop through a single race-free path with zero double-adding.
+  const openNavigationRef = useRef(null)
+  const closeNavigationRef = useRef(null)
+
+  const cancelInlineDropChooser = useCallback(() => {
+    clearChooserTimers()
+    inlineDropChooserRef.current = null
+    setInlineDropChooser(null)
+    isExternalFileDragOverRef.current = false
+    setIsExternalFileDragOver(false)
+    if (!isNavigationOpenRef.current) {
+      updateIgnoreMouseEvents(true)
+    }
+  }, [clearChooserTimers, updateIgnoreMouseEvents])
+
+  const handleChooseDropDestination = useCallback(
+    (target, paths = []) => {
+      clearChooserTimers()
+      inlineDropChooserRef.current = null
+      setInlineDropChooser(null)
+      isExternalFileDragOverRef.current = false
+      setIsExternalFileDragOver(false)
+
+      const validPaths = (Array.isArray(paths) ? paths : []).filter(Boolean)
+      if (validPaths.length === 0) {
+        if (!isNavigationOpenRef.current) updateIgnoreMouseEvents(true)
+        return
+      }
+
+      if (target === 'shelf') {
+        activeModuleRef.current = 'shelf'
+        setActiveModule('shelf')
+        openNavigationRef.current?.()
+        pendingShelfDropSeqRef.current += 1
+        setPendingShelfDrop({
+          id: pendingShelfDropSeqRef.current,
+          paths: validPaths,
+          fileCount: validPaths.length
+        })
+      } else if (target === 'converter') {
+        activeModuleRef.current = 'converter'
+        setActiveModule('converter')
+        openNavigationRef.current?.()
+        pendingConverterSeqRef.current += 1
+        setPendingConverterFiles({
+          id: pendingConverterSeqRef.current,
+          paths: validPaths
+        })
+      }
+    },
+    [clearChooserTimers, updateIgnoreMouseEvents]
+  )
+
+  // Close pending inline drop chooser cleanly on Escape or clicking outside (window blur)
+  useEffect(() => {
+    if (!inlineDropChooser) return
+    const handleKey = (e) => {
+      if (e.key === 'Escape') {
+        cancelInlineDropChooser()
+      }
+    }
+    const handleBlur = () => {
+      if (inlineDropChooserRef.current?.mode === 'pending') {
+        cancelInlineDropChooser()
+      }
+    }
+    window.addEventListener('keydown', handleKey)
+    window.addEventListener('blur', handleBlur)
+    return () => {
+      window.removeEventListener('keydown', handleKey)
+      window.removeEventListener('blur', handleBlur)
+    }
+  }, [Boolean(inlineDropChooser), cancelInlineDropChooser])
+
+  // Global OS file-drag coordination & smart inline routing:
+  // - Case 1: Expanded on Converter -> ConverterModule handles drop directly.
+  // - Case 2: Expanded on Shelf -> Shelf handles drop directly without chooser.
+  // - Case 3: Both Shelf & Converter enabled -> expands Milu inline inside NotchSilhouette to choose.
+  // - Case 4: Only Shelf enabled -> expands straight to Shelf.
+  // - Case 5: Only Converter enabled -> expands straight to Converter and pre-loads dropped files.
   const handleExternalFileDragRef = useRef(null)
   handleExternalFileDragRef.current = {
     onDragEnterOrOver: (e) => {
       if (!isExternalFileDrag(e)) return
-      if (!isShelfEnabledRef.current) return
+      if (isNavigationOpenRef.current && activeModuleRef.current === 'converter') return
+      const shelfOn = isShelfEnabledRef.current
+      const convOn = isConverterEnabledRef.current
+      if (!shelfOn && !convOn) return
       if (isInitialMountRef.current || isGreetingActiveRef.current) return
 
       const { insideAny } = checkHitTest(e.clientX, e.clientY)
-      if (!insideAny) {
+      if (!insideAny && inlineDropChooserRef.current === null) {
         isExternalFileDragOverRef.current = false
         setIsExternalFileDragOver(false)
         return
@@ -1689,27 +1967,86 @@ export default function App() {
         clearTimeout(leaveTimeoutRef.current)
         leaveTimeoutRef.current = null
       }
+      if (chooserLeaveTimerRef.current) {
+        clearTimeout(chooserLeaveTimerRef.current)
+        chooserLeaveTimerRef.current = null
+      }
 
       isExternalFileDragOverRef.current = true
       setIsExternalFileDragOver(true)
 
-      if (!isNavigationOpenRef.current) {
-        openNavigation()
+      if (isNavigationOpenRef.current && activeModuleRef.current === 'shelf') {
+        return
       }
 
-      if (activeModuleRef.current !== 'shelf') {
-        const mods = visibleModulesRef.current
-        const curIdx = mods.findIndex((m) => m.id === activeModuleRef.current)
-        const targetIdx = mods.findIndex((m) => m.id === 'shelf')
-        if (targetIdx !== -1) {
-          setDirection(targetIdx >= curIdx ? 1 : -1)
-          activeModuleRef.current = 'shelf'
-          setActiveModule('shelf')
+      if (shelfOn && convOn) {
+        if (e.type === 'dragenter') {
+          chooserDragDepthRef.current += 1
+        }
+        updateIgnoreMouseEvents(false)
+        if (inlineDropChooserRef.current?.mode !== 'dragging') {
+          const next = { mode: 'dragging' }
+          inlineDropChooserRef.current = next
+          setInlineDropChooser(next)
+        }
+        return
+      }
+
+      if (shelfOn && !convOn) {
+        if (!isNavigationOpenRef.current) {
+          openNavigation()
+        }
+        if (activeModuleRef.current !== 'shelf') {
+          const mods = visibleModulesRef.current
+          const curIdx = mods.findIndex((m) => m.id === activeModuleRef.current)
+          const targetIdx = mods.findIndex((m) => m.id === 'shelf')
+          if (targetIdx !== -1) {
+            setDirection(targetIdx >= curIdx ? 1 : -1)
+            activeModuleRef.current = 'shelf'
+            setActiveModule('shelf')
+          }
+        }
+      } else if (convOn && !shelfOn) {
+        if (!isNavigationOpenRef.current) {
+          openNavigation()
+        }
+        if (activeModuleRef.current !== 'converter') {
+          const mods = visibleModulesRef.current
+          const curIdx = mods.findIndex((m) => m.id === activeModuleRef.current)
+          const targetIdx = mods.findIndex((m) => m.id === 'converter')
+          if (targetIdx !== -1) {
+            setDirection(targetIdx >= curIdx ? 1 : -1)
+            activeModuleRef.current = 'converter'
+            setActiveModule('converter')
+          }
         }
       }
     },
     onDragLeave: (e) => {
       if (!isExternalFileDrag(e)) return
+      if (isNavigationOpenRef.current && activeModuleRef.current === 'converter') return
+
+      if (inlineDropChooserRef.current?.mode === 'dragging') {
+        chooserDragDepthRef.current = Math.max(0, chooserDragDepthRef.current - 1)
+        const leftWindow =
+          !e.relatedTarget &&
+          (e.clientX <= 0 ||
+            e.clientY <= 0 ||
+            e.clientX >= window.innerWidth ||
+            e.clientY >= window.innerHeight)
+        const outsideIsland = !checkHitTest(e.clientX, e.clientY).insideAny
+        if (chooserDragDepthRef.current === 0 || leftWindow || outsideIsland) {
+          if (chooserLeaveTimerRef.current) clearTimeout(chooserLeaveTimerRef.current)
+          chooserLeaveTimerRef.current = setTimeout(() => {
+            chooserLeaveTimerRef.current = null
+            if (inlineDropChooserRef.current?.mode === 'dragging') {
+              cancelInlineDropChooser()
+            }
+          }, 220)
+        }
+        return
+      }
+
       const leftWindow =
         !e.relatedTarget &&
         (e.clientX <= 0 ||
@@ -1726,22 +2063,30 @@ export default function App() {
       }
     },
     onDrop: (e) => {
+      if (isNavigationOpenRef.current && activeModuleRef.current === 'converter') return
       isExternalFileDragOverRef.current = false
       setIsExternalFileDragOver(false)
       if (!isExternalFileDrag(e)) return
-      if (!isShelfEnabledRef.current) return
+      const shelfOn = isShelfEnabledRef.current
+      const convOn = isConverterEnabledRef.current
+      if (!shelfOn && !convOn) return
       if (isInitialMountRef.current || isGreetingActiveRef.current) return
 
       const { insideAny } = checkHitTest(e.clientX, e.clientY)
-      if (!insideAny && !isNavigationOpenRef.current) return
+      if (!insideAny && !isNavigationOpenRef.current && inlineDropChooserRef.current === null) return
 
       e.preventDefault()
 
       // Must read File paths synchronously before Chromium clears dataTransfer
       const droppedFiles = Array.from(e.dataTransfer?.files || [])
-      if (droppedFiles.length === 0) return
+      if (droppedFiles.length === 0) {
+        if (inlineDropChooserRef.current?.mode === 'dragging') {
+          cancelInlineDropChooser()
+        }
+        return
+      }
 
-      const getPath = window.api?.shelf?.getPathForFile
+      const getPath = window.api?.shelf?.getPathForFile || window.api?.converter?.getPathForFile
       const rawPaths = droppedFiles
         .map((f) => {
           const resolved = typeof getPath === 'function' ? getPath(f) : ''
@@ -1751,6 +2096,53 @@ export default function App() {
         })
         .filter(Boolean)
 
+      if (rawPaths.length === 0) {
+        if (inlineDropChooserRef.current?.mode === 'dragging') {
+          cancelInlineDropChooser()
+        }
+        return
+      }
+
+      // Case 2: Dropping directly inside open Shelf goes straight to Shelf without chooser
+      if (isNavigationOpenRef.current && activeModuleRef.current === 'shelf') {
+        pendingShelfDropSeqRef.current += 1
+        setPendingShelfDrop({
+          id: pendingShelfDropSeqRef.current,
+          paths: rawPaths,
+          fileCount: droppedFiles.length
+        })
+        return
+      }
+
+      // Case 3: Both Shelf & Converter enabled (neutral drop outside cards) -> keep chooser open in 'pending' click-to-choose state
+      if (shelfOn && convOn) {
+        clearChooserTimers()
+        const next = { mode: 'pending', files: rawPaths }
+        inlineDropChooserRef.current = next
+        setInlineDropChooser(next)
+        updateIgnoreMouseEvents(false)
+        try {
+          window.focus()
+        } catch {}
+        return
+      }
+
+      // Case 5: Only Converter enabled -> expand directly to Converter with files loaded
+      if (convOn && !shelfOn) {
+        activeModuleRef.current = 'converter'
+        setActiveModule('converter')
+        if (!isNavigationOpenRef.current) {
+          openNavigation()
+        }
+        pendingConverterSeqRef.current += 1
+        setPendingConverterFiles({
+          id: pendingConverterSeqRef.current,
+          paths: rawPaths
+        })
+        return
+      }
+
+      // Case 4: Only Shelf enabled -> direct Shelf flow
       if (!isNavigationOpenRef.current) {
         openNavigation()
       }
@@ -1769,8 +2161,14 @@ export default function App() {
     onDragEnd: () => {
       isExternalFileDragOverRef.current = false
       setIsExternalFileDragOver(false)
+      if (inlineDropChooserRef.current?.mode === 'dragging') {
+        cancelInlineDropChooser()
+      }
     }
   }
+
+  openNavigationRef.current = openNavigation
+  closeNavigationRef.current = closeNavigation
 
   useEffect(() => {
     const onDragEnter = (e) => handleExternalFileDragRef.current?.onDragEnterOrOver(e)
@@ -1793,6 +2191,50 @@ export default function App() {
       window.removeEventListener('dragend', onDragEnd)
     }
   }, [])
+
+  // Subscribe to Global Toggle Hotkey (Alt+M / custom) & Cursor Proximity Glance (~95px halo)
+  useEffect(() => {
+    const unsubHotkey = window.api?.island?.onToggleHotkey?.(() => {
+      if (isGreetingActiveRef.current) return
+      if (inlineDropChooserRef.current !== null) {
+        cancelInlineDropChooser()
+        return
+      }
+      if (isNavigationOpenRef.current) {
+        closeNavigationRef.current?.()
+      } else {
+        hotkeyOpenedUntilRef.current = Date.now() + 850
+        isHotkeyPinnedOpenRef.current = true
+        openNavigationRef.current?.()
+      }
+    })
+
+    const unsubProximity = window.api?.island?.onCursorProximity?.((payload) => {
+      if (!payload || typeof payload !== 'object' || isNavigationOpenRef.current || isGreetingActiveRef.current) {
+        setCursorProximity((prev) => (prev.active ? { active: false, x: 0, y: 0 } : prev))
+        return
+      }
+      const nextActive = Boolean(payload.active)
+      const nextX = nextActive ? Number(payload.x) || 0 : 0
+      const nextY = nextActive ? Number(payload.y) || 0 : 0
+      setCursorProximity((prev) =>
+        prev.active === nextActive && prev.x === nextX && prev.y === nextY
+          ? prev
+          : { active: nextActive, x: nextX, y: nextY }
+      )
+    })
+
+    return () => {
+      unsubHotkey?.()
+      unsubProximity?.()
+    }
+  }, [cancelInlineDropChooser])
+
+  useEffect(() => {
+    if (isNavigationOpen) {
+      setCursorProximity((prev) => (prev.active ? { active: false, x: 0, y: 0 } : prev))
+    }
+  }, [isNavigationOpen])
 
   // Toggle navigation panel on direct click of the compact island
   const handleClickCompact = (e) => {
@@ -1878,9 +2320,10 @@ export default function App() {
 
   // Render current active module component
   const renderModuleContent = () => {
+    let content
     switch (activeModule) {
       case 'music':
-        return (
+        content = (
           <MusicModule
             eyeColor={eyeColor}
             syncedLyrics={syncedLyrics}
@@ -1888,30 +2331,48 @@ export default function App() {
             onToggleLyrics={() => setIsLyricsOpen((v) => !v)}
           />
         )
+        break
       case 'pomodoro':
-        return <PomodoroModule />
+        content = <PomodoroModule />
+        break
       case 'todo':
-        return <TodoModule />
+        content = <TodoModule />
+        break
       case 'water':
-        return <WaterModule />
+        content = <WaterModule />
+        break
       case 'shelf':
-        return (
+        content = (
           <ShelfModule
             externalDragOver={isExternalFileDragOver}
             pendingDrop={pendingShelfDrop}
             onConsumePendingDrop={consumePendingShelfDrop}
+            onSendToConverter={enabledModules.converter !== false ? handleSendShelfToConverter : null}
           />
         )
+        break
+      case 'converter':
+        content = (
+          <ConverterModule
+            pendingFiles={pendingConverterFiles}
+            onConsumePendingFiles={consumePendingConverterFiles}
+          />
+        )
+        break
       case 'clipboard':
-        return <ClipboardModule />
+        content = <ClipboardModule />
+        break
       case 'system':
-        return <SystemModule />
+        content = <SystemModule />
+        break
       case 'weather':
-        return <WeatherModule />
+        content = <WeatherModule />
+        break
       case 'calendar':
-        return <CalendarModule />
+        content = <CalendarModule />
+        break
       case 'notifications':
-        return (
+        content = (
           <NotificationsModule
             notifications={notifications}
             onDismissNotification={handleDismissNotification}
@@ -1922,8 +2383,9 @@ export default function App() {
             onClearUnread={() => setUnreadNotificationsCount(0)}
           />
         )
+        break
       default:
-        return (
+        content = (
           <MusicModule
             eyeColor={eyeColor}
             syncedLyrics={syncedLyrics}
@@ -1931,7 +2393,13 @@ export default function App() {
             onToggleLyrics={() => setIsLyricsOpen((v) => !v)}
           />
         )
+        break
     }
+    return (
+      <React.Suspense fallback={<div className="w-full h-full" />}>
+        {content}
+      </React.Suspense>
+    )
   }
 
   return (
@@ -1956,14 +2424,14 @@ export default function App() {
         animate={{
           width: currentIslandWidth,
           height: currentIslandHeight,
-          opacity: isNavigationOpen ? 0 : 1
+          opacity: isLayer2Visible ? 0 : 1
         }}
         transition={{
           duration: 0.28,
           ease: [0.16, 1, 0.3, 1]
         }}
         style={{ height: currentIslandHeight }}
-        className={`absolute top-0 left-0 right-0 mx-auto flex items-center justify-center cursor-pointer select-none ${isNavigationOpen ? 'z-10 pointer-events-none' : 'z-30 pointer-events-auto'
+        className={`absolute top-0 left-0 right-0 mx-auto flex items-center justify-center cursor-pointer select-none ${isLayer2Visible ? 'z-10 pointer-events-none' : 'z-30 pointer-events-auto'
           }`}
       >
         <NotchSilhouette
@@ -2011,21 +2479,27 @@ export default function App() {
           )}
         </AnimatePresence>
 
+        {/* Crisp 2px Focus / Pomodoro Ambient Progress Hairline along bottom edge when collapsed */}
+        <PomodoroAmbientRing
+          visible={!isLayer2Visible && !isGreetingActive}
+          bottomRadius={currentBottomRadius}
+        />
+
         {/* Compact Island Content: Greeting, Compact Now Playing, or Living Companion */}
         <motion.div
           initial={false}
           animate={{
-            opacity: isNavigationOpen ? 0 : 1,
-            scale: isNavigationOpen ? 0.9 : 1
+            opacity: isLayer2Visible ? 0 : 1,
+            scale: isLayer2Visible ? 0.9 : 1
           }}
           transition={{
             duration: 0.18,
             ease: [0.16, 1, 0.3, 1]
           }}
-          className={`w-full h-full relative z-10 ${isNavigationOpen ? 'pointer-events-none' : 'pointer-events-auto'
+          className={`w-full h-full relative z-10 ${isLayer2Visible ? 'pointer-events-none' : 'pointer-events-auto'
             }`}
         >
-          <AnimatePresence mode="wait" initial={false}>
+          <AnimatePresence initial={false}>
             {showGreetingText ? (
               <motion.div
                 key="compact-greeting"
@@ -2033,10 +2507,11 @@ export default function App() {
                 animate={{ opacity: isGreetingExiting ? 0 : 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: isGreetingExiting ? 0.22 : 0.28, ease: [0.16, 1, 0.3, 1] }}
-                className="w-full h-full flex items-center justify-center"
+                className="w-full h-full flex items-center justify-center absolute inset-0"
               >
                 <GreetingView
                   text={greetingText}
+                  period={greetingPeriod}
                   isExiting={isGreetingExiting}
                 />
               </motion.div>
@@ -2047,7 +2522,7 @@ export default function App() {
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.96 }}
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="w-full h-full flex items-center justify-center"
+                className="w-full h-full flex items-center justify-center absolute inset-0"
               >
                 <HardwareHudPill
                   mode={hudPill.mode}
@@ -2086,7 +2561,7 @@ export default function App() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="w-full h-full flex items-center justify-center"
+                className="w-full h-full flex items-center justify-center absolute inset-0"
               >
                 <CompactPomodoroCountdown
                   eyeColor={eyeColor}
@@ -2100,7 +2575,7 @@ export default function App() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="w-full h-full flex items-center justify-center"
+                className="w-full h-full flex items-center justify-center absolute inset-0"
               >
                 <CompactCalendarAlert
                   eyeColor={eyeColor}
@@ -2118,7 +2593,7 @@ export default function App() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="w-full h-full flex items-center justify-center"
+                className="w-full h-full flex items-center justify-center absolute inset-0"
               >
                 <CompactClipboardToast
                   eyeColor={eyeColor}
@@ -2135,7 +2610,7 @@ export default function App() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="w-full h-full flex items-center justify-center"
+                className="w-full h-full flex items-center justify-center absolute inset-0"
               >
                 <CompactLyricsPill
                   text={activeLyricLine?.text}
@@ -2144,6 +2619,10 @@ export default function App() {
                   eyeColor={eyeColor}
                   isHovered={isCompactHovered && !isNavigationOpen}
                   isInstrumental={isInstrumentalGap}
+                  isPlayingMusic={isMediaActivelyPlaying}
+                  companionPaused={!companionAnimations}
+                  enableExpressiveAnimations={companionExpressive}
+                  enabledMediaAnimations={companionMediaAnimations}
                 />
               </motion.div>
             ) : showCompactNowPlaying ? (
@@ -2153,11 +2632,15 @@ export default function App() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="w-full h-full flex items-center justify-center"
+                className="w-full h-full flex items-center justify-center absolute inset-0"
               >
                 <CompactNowPlaying
                   eyeColor={eyeColor}
                   isHovered={isCompactHovered && !isNavigationOpen}
+                  isPlayingMusic={isMediaActivelyPlaying}
+                  companionPaused={!companionAnimations}
+                  enableExpressiveAnimations={companionExpressive}
+                  enabledMediaAnimations={companionMediaAnimations}
                   artwork={artwork}
                   title={title}
                   artist={artist}
@@ -2170,7 +2653,7 @@ export default function App() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                className="w-full h-full flex items-center justify-center relative"
+                className="w-full h-full flex items-center justify-center absolute inset-0"
               >
                 {companionEnabled ? (
                   <CompanionEyes
@@ -2178,7 +2661,19 @@ export default function App() {
                     color={eyeColor}
                     isHovered={isCompactHovered && !isNavigationOpen}
                     isPaused={!companionAnimations || (isNavigationOpen && !isGreetingActive)}
-                    isWaving={isWaving}
+                    isWaving={isWaving && greetingPeriod !== 'night'}
+                    isSleeping={isCompanionSleeping}
+                    wakeSignal={wakeFromSleepSeq}
+                    proximityGaze={cursorProximity}
+                    enableExpressiveAnimations={companionExpressive}
+                    isPlayingMusic={isMediaActivelyPlaying}
+                    enabledMediaAnimations={companionMediaAnimations}
+                    moodOverride={
+                      isGreetingActive && greetingPeriod === 'night'
+                        ? 'sleepy'
+                        : null
+                    }
+                    reactionTrigger={companionReaction}
                   />
                 ) : (
                   <div
@@ -2207,16 +2702,16 @@ export default function App() {
       <motion.div
         variants={PANEL_VARIANTS}
         initial="collapsed"
-        animate={isNavigationOpen ? 'expanded' : 'collapsed'}
+        animate={isLayer2Visible ? 'expanded' : 'collapsed'}
         data-testid="expanded-island-panel"
         style={{
           width: currentExpandedWidth,
           height: EXPANDED_HEIGHT,
-          pointerEvents: isNavigationOpen ? 'auto' : 'none',
-          visibility: isNavigationOpen ? 'visible' : undefined,
+          pointerEvents: isLayer2Visible ? 'auto' : 'none',
+          visibility: isLayer2Visible ? 'visible' : undefined,
           transition: 'width 0.28s cubic-bezier(0.16, 1, 0.3, 1)'
         }}
-        className={`absolute top-0 left-0 right-0 mx-auto h-[200px] cursor-default select-none ${isNavigationOpen ? 'z-30 pointer-events-auto' : 'z-20 pointer-events-none'
+        className={`absolute top-0 left-0 right-0 mx-auto h-[200px] cursor-default select-none ${isLayer2Visible ? 'z-30 pointer-events-auto' : 'z-20 pointer-events-none'
           }`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -2236,37 +2731,50 @@ export default function App() {
           <NotchAppearanceGlow mode={appearanceMode} />
 
           <div className="w-full h-full flex flex-col justify-between pt-4 pb-0 pointer-events-auto">
-            {/* Module Content Area: flex-1 min-h-0 strictly bounds module content above the navigation dock */}
+            {/* Module Content Area OR Inline Drop Chooser */}
             <div className="flex-1 min-h-0 w-full px-3 relative z-10 flex flex-col overflow-hidden pointer-events-auto">
-              <AnimatePresence initial={false} custom={direction}>
-                <motion.div
-                  key={`${activeModule}-${moduleResetVersion}`}
-                  custom={direction}
-                  variants={MODULE_VARIANTS}
-                  initial="enter"
-                  animate="center"
-                  exit="exit"
-                  className="w-full h-full flex flex-col min-h-0 justify-center pointer-events-auto"
-                >
-                  {renderModuleContent()}
-                </motion.div>
-              </AnimatePresence>
+              {isChooserOpen ? (
+                <React.Suspense fallback={<div className="w-full h-full" />}>
+                  <InlineDropChooser
+                    mode={inlineDropChooser.mode}
+                    pendingFiles={inlineDropChooser.files || []}
+                    onChoose={handleChooseDropDestination}
+                    onCancel={cancelInlineDropChooser}
+                  />
+                </React.Suspense>
+              ) : (
+                <AnimatePresence initial={false} custom={direction}>
+                  <motion.div
+                    key={`${activeModule}-${moduleResetVersion}`}
+                    custom={direction}
+                    variants={MODULE_VARIANTS}
+                    initial="enter"
+                    animate="center"
+                    exit="exit"
+                    className="w-full h-full flex flex-col min-h-0 justify-center pointer-events-auto"
+                  >
+                    {renderModuleContent()}
+                  </motion.div>
+                </AnimatePresence>
+              )}
             </div>
 
-            {/* Bottom Module Navigation Strip: shrink-0 anchored at bottom */}
-            <div className="shrink-0 w-full z-20 pointer-events-auto">
-              <IslandNavBar
-                activeModule={activeModule}
-                visibleModules={visibleModules}
-                onSelectModule={handleSelectModule}
-                onPrevModule={handlePrevModule}
-                onNextModule={handleNextModule}
-                isSettingsOpen={isSettingsWindowOpen}
-                onToggleSettings={handleOpenSettingsWindow}
-                unreadNotificationsCount={unreadNotificationsCount}
-                eyeColor={eyeColor}
-              />
-            </div>
+            {/* Bottom Module Navigation Strip: shrink-0 anchored at bottom (hidden cleanly during Inline Drop Chooser) */}
+            {!isChooserOpen && (
+              <div className="shrink-0 w-full z-20 pointer-events-auto">
+                <IslandNavBar
+                  activeModule={activeModule}
+                  visibleModules={visibleModules}
+                  onSelectModule={handleSelectModule}
+                  onPrevModule={handlePrevModule}
+                  onNextModule={handleNextModule}
+                  isSettingsOpen={isSettingsWindowOpen}
+                  onToggleSettings={handleOpenSettingsWindow}
+                  unreadNotificationsCount={unreadNotificationsCount}
+                  eyeColor={eyeColor}
+                />
+              </div>
+            )}
           </div>
         </div>
       </motion.div>

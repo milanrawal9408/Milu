@@ -340,7 +340,7 @@ function refreshBatteryStatusAsync() {
   execFile(
     'powershell.exe',
     ['-NoProfile', '-NonInteractive', '-Command', psScript],
-    { timeout: 3500 },
+    { timeout: 3500, windowsHide: true },
     (err, stdout) => {
       isBatteryFetching = false
       if (err) return
@@ -425,7 +425,7 @@ function refreshNetworkStatsAsync() {
   if (process.platform !== 'win32') return
 
   isNetworkFetching = true
-  execFile('netstat.exe', ['-e'], { timeout: 1500 }, (err, stdout) => {
+  execFile('netstat.exe', ['-e'], { timeout: 1500, windowsHide: true }, (err, stdout) => {
     isNetworkFetching = false
     if (err || !stdout) return
 
@@ -490,7 +490,7 @@ function initGpuInfoOnce() {
         '/v',
         'DriverDesc'
       ],
-      { timeout: 2000 },
+      { timeout: 2000, windowsHide: true },
       (err, stdout) => {
         if (!err && stdout) {
           const matches = [...stdout.matchAll(/DriverDesc\s+REG_SZ\s+([^\r\n]+)/gi)]
@@ -521,7 +521,7 @@ function initGpuInfoOnce() {
         '/v',
         'HardwareInformation.MemorySize'
       ],
-      { timeout: 2000 },
+      { timeout: 2000, windowsHide: true },
       (err, stdout) => {
         if (!err && stdout) {
           const match = stdout.match(
@@ -554,7 +554,7 @@ function updateGpuUtilizationAsync() {
   execFile(
     'nvidia-smi',
     ['--query-gpu=utilization.gpu', '--format=csv,noheader,nounits'],
-    { timeout: 1500 },
+    { timeout: 1500, windowsHide: true },
     (err, stdout) => {
       if (!err && stdout) {
         isGpuFetching = false
@@ -580,7 +580,7 @@ function updateGpuUtilizationAsync() {
       execFile(
         'powershell.exe',
         ['-NoProfile', '-NonInteractive', '-Command', psScript],
-        { timeout: 2000 },
+        { timeout: 2000, windowsHide: true },
         (psErr, psStdout) => {
           isGpuFetching = false
           lastGpuCheck = Date.now()
@@ -619,7 +619,7 @@ function updateTopProcessAsync() {
   execFile(
     'powershell.exe',
     ['-NoProfile', '-NonInteractive', '-Command', psScript],
-    { timeout: 2500 },
+    { timeout: 2500, windowsHide: true },
     (err, stdout) => {
       isTopProcessFetching = false
       lastTopProcessCheck = Date.now()

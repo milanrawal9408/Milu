@@ -10,7 +10,8 @@ import {
   setNativeDialogOpen,
   applyNativeIgnore,
   setHideDuringSnipping,
-  setContentProtection
+  setContentProtection,
+  isOverlaySuppressed
 } from '../window.js'
 import { isFullscreenActive } from '../fullscreenDetector.js'
 import { getLatestMediaState, mediaActions } from '../mediaBridge.js'
@@ -29,6 +30,7 @@ import {
   readRawSettingsFile,
   writeRawSettingsFile,
   getSettingsFilePath,
+  getLoginItemState,
   MODULE_IDS
 } from '../settingsStore.js'
 import {
@@ -73,10 +75,30 @@ import {
   dismissNotification
 } from '../hardwareHudManager.js'
 import { fetchLyrics } from '../lyricsService.js'
+import {
+  pickConverterFiles,
+  inspectConverterPaths,
+  getConverterCapabilities,
+  convertFiles,
+  readFileBufferSafelyAsync,
+  openConvertedFile,
+  showConvertedFileInFolder
+} from '../converterService.js'
+import { bootLog } from '../bootLog.js'
 import { BrowserWindow } from 'electron'
+import {
+  pauseToggleHotkey,
+  resumeToggleHotkey,
+  getToggleHotkeyState
+} from '../hotkeyManager.js'
 
 let hasGreetingPlayedInSession = false
+let systemScreenLocked = false
 let resetExpandedStateHandler = null
+
+export function setSystemScreenLocked(locked) {
+  systemScreenLocked = Boolean(locked)
+}
 
 export function isGreetingPlayed() {
   return hasGreetingPlayedInSession
@@ -101,43 +123,11 @@ export function resetIslandExpandedState(win = null) {
   }
 }
 
-function getSettingsPath() {
-  return path.join(app.getPath('userData'), 'settings.json')
-}
-
-function readSettings() {
-  try {
-    const filePath = getSettingsPath()
-    if (fs.existsSync(filePath)) {
-      const data = fs.readFileSync(filePath, 'utf8')
-      return JSON.parse(data) || {}
-    }
-  } catch (err) {
-    console.error('[Settings] Failed to read settings.json:', err)
-  }
-  return {}
-}
-
-function writeSettings(settings) {
-  try {
-    const filePath = getSettingsPath()
-    const dir = path.dirname(filePath)
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true })
-    }
-    fs.writeFileSync(filePath, JSON.stringify(settings, null, 2), 'utf8')
-    return true
-  } catch (err) {
-    console.error('[Settings] Failed to write settings.json:', err)
-    return false
-  }
-}
-
 function readAppPackageMetadata() {
-  const candidates = [
-    path.join(app.getAppPath(), 'package.json'),
-    path.join(process.cwd(), 'package.json')
-  ]
+  const candidates = [path.join(app.getAppPath(), 'package.json')]
+  if (!app.isPackaged) {
+    candidates.push(path.join(process.cwd(), 'package.json'))
+  }
   for (const pkgPath of candidates) {
     try {
       if (fs.existsSync(pkgPath)) {
@@ -222,30 +212,80 @@ export function registerIpcHandlers(ipcMain, getWindow) {
     return { success: true }
   })
 
+  ipcMain.handle('greeting:can-show', () => {
+    return !systemScreenLocked && !isFullscreenActive() && !isOverlaySuppressed()
+  })
+
   ipcMain.handle('app:is-fullscreen-suppressed', () => {
     return isFullscreenActive()
   })
 
   // Durable settings persistence handlers (persisted to userData/settings.json)
+  const FORBIDDEN_SETTING_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+  const VALID_SETTING_KEY_RE = /^[a-zA-Z0-9_.-]{1,64}$/
+  const MAX_SETTING_VALUE_BYTES = 65536
+  const isValidSettingKey = (key) =>
+    typeof key === 'string' && VALID_SETTING_KEY_RE.test(key) && !FORBIDDEN_SETTING_KEYS.has(key)
+  const isAllowedSettingValueSize = (value) => {
+    if (value === undefined) return true
+    try {
+      const serialized = JSON.stringify(value)
+      return typeof serialized === 'string' && serialized.length <= MAX_SETTING_VALUE_BYTES
+    } catch {
+      return false
+    }
+  }
+
   ipcMain.on('settings:get-sync', (event, key) => {
     if (!key) {
       event.returnValue = getAppSettings()
       return
     }
+    if (!isValidSettingKey(key)) {
+      event.returnValue = null
+      return
+    }
     const raw = readRawSettingsFile()
     const sanitized = getAppSettings()
-    event.returnValue = (key in sanitized ? sanitized[key] : raw[key]) ?? null
+    const val = Object.prototype.hasOwnProperty.call(sanitized, key)
+      ? sanitized[key]
+      : Object.prototype.hasOwnProperty.call(raw, key)
+        ? raw[key]
+        : null
+    event.returnValue = val ?? null
   })
 
   ipcMain.handle('settings:get', (_event, key) => {
     if (!key) return getAppSettings()
+    if (!isValidSettingKey(key)) return null
     const raw = readRawSettingsFile()
     const sanitized = getAppSettings()
-    return (key in sanitized ? sanitized[key] : raw[key]) ?? null
+    const val = Object.prototype.hasOwnProperty.call(sanitized, key)
+      ? sanitized[key]
+      : Object.prototype.hasOwnProperty.call(raw, key)
+        ? raw[key]
+        : null
+    return val ?? null
   })
 
   ipcMain.handle('settings:get-all', () => {
     return getAppSettings()
+  })
+
+  ipcMain.handle('settings:get-login-item-state', async () => {
+    return await getLoginItemState()
+  })
+
+  ipcMain.handle('settings:get-hotkey-status', () => {
+    return getToggleHotkeyState()
+  })
+
+  ipcMain.handle('settings:pause-hotkey', () => {
+    return pauseToggleHotkey()
+  })
+
+  ipcMain.handle('settings:resume-hotkey', () => {
+    return resumeToggleHotkey()
   })
 
   ipcMain.handle('settings:update', (_event, patch) => {
@@ -288,9 +328,9 @@ export function registerIpcHandlers(ipcMain, getWindow) {
   })
 
   ipcMain.handle('settings:set', (_event, { key, value } = {}) => {
-    if (typeof key !== 'string' || !key) return { success: false }
+    if (!isValidSettingKey(key) || !isAllowedSettingValueSize(value)) return { success: false }
     const sanitizedKeys = getAppSettings()
-    if (key in sanitizedKeys) {
+    if (Object.prototype.hasOwnProperty.call(sanitizedKeys, key)) {
       const next = updateAppSettings({ [key]: value })
       syncClipboardMonitoring(Boolean(next.enabledModules?.clipboard))
       if (next.enabledModules?.system === false) {
@@ -328,12 +368,12 @@ export function registerIpcHandlers(ipcMain, getWindow) {
   })
 
   ipcMain.on('settings:set-sync', (event, { key, value } = {}) => {
-    if (typeof key !== 'string' || !key) {
+    if (!isValidSettingKey(key) || !isAllowedSettingValueSize(value)) {
       event.returnValue = false
       return
     }
     const sanitizedKeys = getAppSettings()
-    if (key in sanitizedKeys) {
+    if (Object.prototype.hasOwnProperty.call(sanitizedKeys, key)) {
       const next = updateAppSettings({ [key]: value })
       syncClipboardMonitoring(Boolean(next.enabledModules?.clipboard))
       if (next.enabledModules?.system === false) {
@@ -573,7 +613,9 @@ export function registerIpcHandlers(ipcMain, getWindow) {
         notif.show()
         return { success: true }
       }
+      bootLog('Notification', 'Notification.isSupported() returned false')
     } catch (err) {
+      bootLog('Notification', `Failed to show desktop notification: ${err?.message || err}`)
       console.error('[Notification] Failed to show notification:', err)
     }
     return { success: false }
@@ -647,9 +689,6 @@ export function registerIpcHandlers(ipcMain, getWindow) {
   // =========================================================================
   // Universal Clipboard Handlers (opt-in monitoring managed strictly in main)
   // =========================================================================
-  syncClipboardMonitoring(Boolean(getAppSettings().enabledModules?.clipboard))
-  initSystemMonitor(getWindow)
-  initHardwareHud(getWindow)
   app.on('before-quit', () => {
     stopClipboardMonitoring()
     stopSystemMonitoring(true)
@@ -755,7 +794,7 @@ export function registerIpcHandlers(ipcMain, getWindow) {
   // Windows 11 Notification Pipeline & OTP Copy Handlers
   // =========================================================================
   ipcMain.handle('notifications:copy-otp', (_event, code) => {
-    if (code && typeof code === 'string') {
+    if (code && typeof code === 'string' && code.length <= 64) {
       clipboard.writeText(code)
       return true
     }
@@ -783,5 +822,53 @@ export function registerIpcHandlers(ipcMain, getWindow) {
   // =========================================================================
   ipcMain.handle('lyrics:fetch', (_event, payload) => {
     return fetchLyrics(payload)
+  })
+
+  // =========================================================================
+  // Local File Converter Handlers
+  // =========================================================================
+  ipcMain.handle('converter:pick-files', async () => {
+    const win = getWindow()
+    setNativeDialogOpen(true)
+    try {
+      return await pickConverterFiles(win)
+    } catch (err) {
+      console.error('[Converter] Failed to pick files:', err)
+      return { canceled: true, files: [], error: 'Failed to open file dialog' }
+    } finally {
+      setNativeDialogOpen(false)
+      if (win && !win.isDestroyed()) {
+        try { win.setSkipTaskbar(true) } catch {}
+      }
+    }
+  })
+
+  ipcMain.handle('converter:inspect-files', (_event, paths) => {
+    return { ok: true, files: inspectConverterPaths(paths) }
+  })
+
+  ipcMain.handle('converter:get-capabilities', async () => {
+    return await getConverterCapabilities()
+  })
+
+  ipcMain.handle('converter:read-file-bytes', async (_event, filePath) => {
+    try {
+      const buf = await readFileBufferSafelyAsync(filePath)
+      return { ok: true, data: new Uint8Array(buf) }
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Failed to read file' }
+    }
+  })
+
+  ipcMain.handle('converter:convert', async (_event, payload) => {
+    return await convertFiles(payload)
+  })
+
+  ipcMain.handle('converter:open-file', async (_event, filePath) => {
+    return await openConvertedFile(filePath)
+  })
+
+  ipcMain.handle('converter:show-in-folder', (_event, filePath) => {
+    return showConvertedFileInFolder(filePath)
   })
 }

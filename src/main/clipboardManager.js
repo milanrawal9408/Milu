@@ -19,7 +19,12 @@ let isHistoryLoaded = false
 let pollTimer = null
 let isMonitoring = false
 let isPaused = false
-let lastSeenSignature = null
+let lastClipboardSignature = null
+let isSystemSuspendedOrLocked = false
+let suppressUnchangedToastUntil = 0
+let consecutiveEmptyPolls = 0
+const WAKE_SUPPRESS_MS = 2500
+const CONSECUTIVE_EMPTY_RESET_THRESHOLD = 3
 
 function getHistoryFilePath() {
   return path.join(app.getPath('userData'), 'clipboard-history.json')
@@ -598,35 +603,99 @@ function recordSnapshot(snapshot) {
 }
 
 function pollClipboardOnce() {
-  if (!isMonitoring || isPaused) return
+  if (!isMonitoring || isPaused || isSystemSuspendedOrLocked) return
   try {
     const snapshot = readCurrentClipboardSnapshot()
     if (!snapshot) {
-      lastSeenSignature = null
+      // Do NOT clear lastClipboardSignature on transient empty/locked OS reads (e.g. sleep/wake).
+      // Only reset after consecutive genuinely empty reads outside any wake suppression window.
+      if (Date.now() >= suppressUnchangedToastUntil) {
+        consecutiveEmptyPolls += 1
+        if (consecutiveEmptyPolls >= CONSECUTIVE_EMPTY_RESET_THRESHOLD) {
+          lastClipboardSignature = null
+        }
+      }
       return
     }
-    if (snapshot.signature === lastSeenSignature) {
+    consecutiveEmptyPolls = 0
+
+    if (snapshot.signature === lastClipboardSignature) {
       return
     }
-    lastSeenSignature = snapshot.signature
+
+    // During post-wake/unlock stabilization window, silently drop if signature matches top history item
+    if (Date.now() < suppressUnchangedToastUntil) {
+      loadHistoryFromDisk()
+      if (history.length > 0 && history[0].hash === snapshot.signature) {
+        lastClipboardSignature = snapshot.signature
+        return
+      }
+    }
+
+    lastClipboardSignature = snapshot.signature
     recordSnapshot(snapshot)
   } catch (err) {
     console.warn('[ClipboardManager] Poll error:', err)
   }
 }
 
+/**
+ * Called by main process on powerMonitor 'suspend' and 'lock-screen'.
+ * Prevents transient Windows clipboard lock errors from wiping lastClipboardSignature.
+ */
+export function notifySystemSuspendOrLock() {
+  isSystemSuspendedOrLocked = true
+  consecutiveEmptyPolls = 0
+}
+
+/**
+ * Called by main process on powerMonitor 'resume' and 'unlock-screen'.
+ * Silently refreshes lastClipboardSignature from the OS clipboard and suppresses
+ * unchanged/stale clipboard toast re-emissions for WAKE_SUPPRESS_MS (2500ms),
+ * while still allowing genuinely new clipboard copies immediately.
+ */
+export function notifySystemWakeOrUnlock() {
+  isSystemSuspendedOrLocked = false
+  consecutiveEmptyPolls = 0
+  suppressUnchangedToastUntil = Date.now() + WAKE_SUPPRESS_MS
+
+  if (!isMonitoring || isPaused) return
+
+  try {
+    const current = readCurrentClipboardSnapshot()
+    if (current?.signature) {
+      if (lastClipboardSignature === null) {
+        loadHistoryFromDisk()
+        if (history.length > 0 && history[0].hash === current.signature) {
+          lastClipboardSignature = current.signature
+          return
+        }
+      }
+      if (current.signature === lastClipboardSignature) {
+        return
+      }
+      // If clipboard matches an existing recent item immediately upon wake, absorb silently
+      loadHistoryFromDisk()
+      if (history.some((item) => item.hash === current.signature)) {
+        lastClipboardSignature = current.signature
+      }
+    }
+  } catch {}
+}
+
 export function startClipboardMonitoring() {
   loadHistoryFromDisk()
   if (isMonitoring && pollTimer) return true
 
-  // Seed lastSeenSignature with whatever is already on the clipboard so enabling
+  // Seed lastClipboardSignature with whatever is already on the clipboard so enabling
   // does not retroactively import pre-existing clipboard contents.
   try {
     const initial = readCurrentClipboardSnapshot()
-    lastSeenSignature = initial ? initial.signature : null
+    lastClipboardSignature = initial ? initial.signature : (history[0]?.hash || null)
   } catch {
-    lastSeenSignature = null
+    lastClipboardSignature = history[0]?.hash || null
   }
+  consecutiveEmptyPolls = 0
 
   isMonitoring = true
   pollTimer = setInterval(pollClipboardOnce, POLL_INTERVAL_MS)
@@ -668,10 +737,11 @@ export function setClipboardPaused(nextPaused) {
     // paused is NOT retroactively recorded on the next poll tick.
     try {
       const current = readCurrentClipboardSnapshot()
-      lastSeenSignature = current ? current.signature : null
+      lastClipboardSignature = current ? current.signature : null
     } catch {
-      lastSeenSignature = null
+      lastClipboardSignature = null
     }
+    consecutiveEmptyPolls = 0
     isPaused = false
   } else {
     isPaused = true
@@ -707,7 +777,7 @@ export function copyClipboardItem(id) {
 
   try {
     if (item.type === 'text') {
-      lastSeenSignature = item.hash
+      lastClipboardSignature = item.hash
       clipboard.writeText(item.content)
       return { success: true, type: 'text' }
     }
@@ -724,12 +794,12 @@ export function copyClipboardItem(id) {
       if (!img || img.isEmpty()) {
         return { success: false, error: 'Image data is invalid or missing' }
       }
-      lastSeenSignature = item.hash
+      lastClipboardSignature = item.hash
       clipboard.writeImage(img)
       // Re-hash what Windows actually exposes after DIB conversion so next poll never re-adds a duplicate
       const readBack = readCurrentClipboardSnapshot()
       if (readBack?.signature) {
-        lastSeenSignature = readBack.signature
+        lastClipboardSignature = readBack.signature
       }
       return { success: true, type: 'image' }
     }
@@ -847,7 +917,7 @@ export async function openClipboardUrl(rawUrl) {
  */
 export function ingestClipboardSnapshotForTest(snapshot) {
   if (!snapshot || !isMonitoring || isPaused) return false
-  lastSeenSignature = snapshot.signature
+  lastClipboardSignature = snapshot.signature
   return recordSnapshot(snapshot)
 }
 

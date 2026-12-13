@@ -3,6 +3,7 @@ import path from 'path'
 import fs from 'fs'
 import { app } from 'electron'
 import { fileURLToPath } from 'url'
+import { bootLog } from './bootLog.js'
 import { isGreetingPlayed, resetIslandExpandedState } from './ipc/index.js'
 import { getAppSettings } from './settingsStore.js'
 import { applyIslandAlwaysOnTop, updateHideReason } from './window.js'
@@ -51,16 +52,19 @@ export function initFullscreenDetection(win) {
   if (process.platform !== 'win32') return null
 
   const candidates = [
-    path.join(process.cwd(), 'resources/fullscreen-detector.exe'),
+    path.join(process.resourcesPath || '', 'resources', 'fullscreen-detector.exe'),
+    path.join(process.resourcesPath || '', 'fullscreen-detector.exe'),
     path.join(app.getAppPath(), 'resources/fullscreen-detector.exe'),
-    path.join(process.resourcesPath, 'resources', 'fullscreen-detector.exe'),
-    path.join(process.resourcesPath, 'fullscreen-detector.exe'),
     path.join(__dirname, '../../resources/fullscreen-detector.exe')
   ]
+  if (!app.isPackaged) {
+    candidates.push(path.join(process.cwd(), 'resources/fullscreen-detector.exe'))
+  }
 
-  const exePath = candidates.find((p) => fs.existsSync(p))
+  const exePath = candidates.find((p) => p && fs.existsSync(p))
 
   if (!exePath) {
+    bootLog('FullscreenDetector', 'Helper binary not found in candidate paths')
     console.warn('[FullscreenDetector] Helper binary not found in candidate paths:', candidates)
     return null
   }
@@ -151,7 +155,9 @@ export function initFullscreenDetection(win) {
     clearHealthyUptimeTimer()
     console.log(`[FullscreenDetector] Spawning detector: ${exePath} with Milu HWND: ${hwndArg}`)
 
+    bootLog('FullscreenDetector', `Spawning helper: ${exePath}`)
     const proc = spawn(exePath, [hwndArg], {
+      cwd: path.dirname(exePath),
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true
     })

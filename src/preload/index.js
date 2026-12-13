@@ -38,11 +38,22 @@ contextBridge.exposeInMainWorld('api', {
     getCursorStatus: () => ipcRenderer.invoke('island:get-cursor-status'),
     setIgnoreMouseEvents: (ignore) => ipcRenderer.send('island:set-ignore-mouse-events', ignore),
     setExpanded: (expanded) => ipcRenderer.send('island:set-expanded', expanded),
-    notifyPointerActive: () => {},
     onRequestCollapse: (callback) => {
       const listener = () => callback()
       ipcRenderer.on('island:request-collapse', listener)
       return () => ipcRenderer.removeListener('island:request-collapse', listener)
+    },
+    onToggleHotkey: (callback) => {
+      if (typeof callback !== 'function') return () => {}
+      const listener = () => callback()
+      ipcRenderer.on('island:toggle-hotkey', listener)
+      return () => ipcRenderer.removeListener('island:toggle-hotkey', listener)
+    },
+    onCursorProximity: (callback) => {
+      if (typeof callback !== 'function') return () => {}
+      const listener = (_event, payload) => callback(payload)
+      ipcRenderer.on('island:cursor-proximity', listener)
+      return () => ipcRenderer.removeListener('island:cursor-proximity', listener)
     }
   },
 
@@ -51,10 +62,17 @@ contextBridge.exposeInMainWorld('api', {
     claimStartupGreeting: () => ipcRenderer.invoke('greeting:claim-startup'),
     resetSession: () => ipcRenderer.invoke('greeting:reset-session'),
     isFullscreenSuppressed: () => ipcRenderer.invoke('app:is-fullscreen-suppressed'),
+    canShowGreeting: () => ipcRenderer.invoke('greeting:can-show'),
     onTriggerDelayed: (callback) => {
       const listener = () => callback()
       ipcRenderer.on('greeting:trigger-delayed', listener)
       return () => ipcRenderer.removeListener('greeting:trigger-delayed', listener)
+    },
+    onShowGreeting: (callback) => {
+      if (typeof callback !== 'function') return () => {}
+      const listener = (_event, payload) => callback(payload)
+      ipcRenderer.on('island:show-greeting', listener)
+      return () => ipcRenderer.removeListener('island:show-greeting', listener)
     }
   },
 
@@ -63,6 +81,10 @@ contextBridge.exposeInMainWorld('api', {
     getSync: (key) => ipcRenderer.sendSync('settings:get-sync', key),
     get: (key) => ipcRenderer.invoke('settings:get', key),
     getAll: () => ipcRenderer.invoke('settings:get-all'),
+    getLoginItemState: () => ipcRenderer.invoke('settings:get-login-item-state'),
+    getHotkeyStatus: () => ipcRenderer.invoke('settings:get-hotkey-status'),
+    pauseHotkey: () => ipcRenderer.invoke('settings:pause-hotkey'),
+    resumeHotkey: () => ipcRenderer.invoke('settings:resume-hotkey'),
     update: (patch) => ipcRenderer.invoke('settings:update', patch),
     resetDefaults: () => ipcRenderer.invoke('settings:reset-defaults'),
     set: (payload) => ipcRenderer.invoke('settings:set', payload),
@@ -265,5 +287,34 @@ contextBridge.exposeInMainWorld('api', {
   // LRCLIB Synced Lyrics API
   lyrics: {
     fetch: (payload) => ipcRenderer.invoke('lyrics:fetch', payload)
+  },
+
+  // Offline File Converter API
+  converter: {
+    getPathForFile: (file) => {
+      try {
+        if (!file) return ''
+        return webUtils.getPathForFile(file) || ''
+      } catch {
+        return ''
+      }
+    },
+    pickFiles: () => ipcRenderer.invoke('converter:pick-files'),
+    inspectFiles: (paths) => ipcRenderer.invoke('converter:inspect-files', paths),
+    getCapabilities: () => ipcRenderer.invoke('converter:get-capabilities'),
+    readFileBytes: (filePath) => ipcRenderer.invoke('converter:read-file-bytes', filePath),
+    convert: (payload) => ipcRenderer.invoke('converter:convert', payload),
+    openFile: (filePath) => ipcRenderer.invoke('converter:open-file', filePath),
+    showInFolder: (filePath) => ipcRenderer.invoke('converter:show-in-folder', filePath)
+  },
+
+  // Companion Global OS Idle State API
+  companion: {
+    onIdleState: (callback) => {
+      if (typeof callback !== 'function') return () => {}
+      const listener = (_event, payload) => callback(payload)
+      ipcRenderer.on('companion:idle-state', listener)
+      return () => ipcRenderer.removeListener('companion:idle-state', listener)
+    }
   }
 })

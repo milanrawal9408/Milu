@@ -3,6 +3,7 @@ import path from 'path'
 import fs from 'fs'
 import { app } from 'electron'
 import { fileURLToPath } from 'url'
+import { bootLog } from './bootLog.js'
 import { readRawSettingsFile } from './settingsStore.js'
 import { updateHideReason } from './window.js'
 
@@ -548,14 +549,16 @@ export function inferDeviceBrand(name) {
  */
 export function resolveHelperPath() {
   const candidates = [
-    app.isPackaged ? path.join(process.resourcesPath, 'hardware-hud-helper.exe') : null,
-    path.join(process.resourcesPath, 'hardware-hud-helper.exe'),
+    path.join(process.resourcesPath || '', 'resources', 'hardware-hud-helper.exe'),
+    path.join(process.resourcesPath || '', 'hardware-hud-helper.exe'),
     path.join(app.getAppPath(), 'resources/hardware-hud-helper.exe'),
-    path.join(process.cwd(), 'resources/hardware-hud-helper.exe'),
     path.join(__dirname, '../../resources/hardware-hud-helper.exe')
-  ].filter(Boolean)
+  ]
+  if (!app.isPackaged) {
+    candidates.push(path.join(process.cwd(), 'resources/hardware-hud-helper.exe'))
+  }
 
-  return candidates.find((p) => {
+  return candidates.filter(Boolean).find((p) => {
     try {
       return fs.existsSync(p)
     } catch {
@@ -738,10 +741,19 @@ export function handleNotificationMessage(msg) {
   }
 
   // Pre-filter: Check suppression
-  if (shouldSuppressNotification(payload, isSnippingToolSuppressed())) {
+  const snippingSuppressed = isSnippingToolSuppressed()
+  if (shouldSuppressNotification(payload, snippingSuppressed)) {
+    bootLog(
+      'HardwareHud',
+      `Suppressed incoming notification (app=${payload.appName || 'unknown'}, snipping=${snippingSuppressed}, title=${JSON.stringify(String(payload.title || '').slice(0, 40))})`
+    )
     return null
   }
 
+  bootLog(
+    'HardwareHud',
+    `Notification captured -> IPC notifications:incoming (app=${payload.appName || 'unknown'}, title=${JSON.stringify(String(payload.title || '').slice(0, 48))})`
+  )
   sendToWindow('notifications:incoming', payload)
   return payload
 }
@@ -1003,12 +1015,15 @@ export function initHardwareHud(getWindow) {
 
   const helperPath = resolveHelperPath()
   if (!helperPath) {
+    bootLog('HardwareHud', 'Helper binary not found')
     console.warn('[HardwareHud] Helper binary not found, running with fallback defaults')
     return
   }
 
   try {
+    bootLog('HardwareHud', `Spawning helper: ${helperPath}`)
     helperProcess = spawn(helperPath, [], {
+      cwd: path.dirname(helperPath),
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'ignore']
     })
@@ -1016,6 +1031,7 @@ export function initHardwareHud(getWindow) {
     helperProcess.stdout.on('data', handleStdoutChunk)
 
     helperProcess.on('error', (err) => {
+      bootLog('HardwareHud', `Helper process error: ${err?.message || err}`)
       console.warn('[HardwareHud] Helper process error:', err)
       updateHideReason('snipping', false)
     })
@@ -1024,12 +1040,15 @@ export function initHardwareHud(getWindow) {
       helperProcess = null
       updateHideReason('snipping', false)
       if (!isQuitting) {
+        bootLog('HardwareHud', `Helper process exited unexpectedly with code ${code}`)
         console.warn(`[HardwareHud] Helper process exited with code ${code}, will restart if needed`)
       }
     })
 
+    bootLog('HardwareHud', `Notification watcher & helper active (pid=${helperProcess.pid || 'unknown'})`)
     console.log('[HardwareHud] Helper process started successfully')
   } catch (err) {
+    bootLog('HardwareHud', `Failed to spawn helper process: ${err?.message || err}`)
     console.error('[HardwareHud] Failed to spawn helper process:', err)
   }
 }

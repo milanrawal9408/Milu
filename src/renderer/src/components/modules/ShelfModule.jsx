@@ -18,7 +18,8 @@ import {
   Minus,
   Trash2,
   Plus,
-  X
+  X,
+  ArrowLeftRight
 } from 'lucide-react'
 import {
   loadShelfFiles,
@@ -31,7 +32,9 @@ import {
 
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg', 'ico'])
 const PDF_EXTS = new Set(['pdf'])
-const DOC_EXTS = new Set(['txt', 'md', 'doc', 'docx', 'rtf', 'odt', 'pages'])
+const DOCX_EXTS = new Set(['doc', 'docx', 'rtf', 'odt', 'pages'])
+const PPTX_EXTS = new Set(['ppt', 'pptx'])
+const MD_TXT_EXTS = new Set(['txt', 'md', 'markdown'])
 const SHEET_EXTS = new Set(['csv', 'xls', 'xlsx', 'tsv', 'ods'])
 const CODE_EXTS = new Set([
   'js', 'jsx', 'ts', 'tsx', 'html', 'css', 'scss', 'json', 'py', 'rs',
@@ -43,36 +46,98 @@ const ARCHIVE_EXTS = new Set(['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz'])
 
 function getFileVisualMeta(ext, isDirectory) {
   if (isDirectory || ext === 'folder') {
-    return { Icon: Folder, tileClass: 'bg-amber-500/15 text-amber-300', badge: 'DIR' }
+    return {
+      Icon: Folder,
+      tileClass: 'bg-amber-500/15 text-amber-300 border-amber-400/25',
+      pillClass: 'bg-amber-500/10 text-amber-300/90 border-amber-400/20',
+      badge: 'DIR'
+    }
   }
   const e = (ext || '').toLowerCase()
-  if (IMAGE_EXTS.has(e)) {
-    return { Icon: ImageIcon, tileClass: 'bg-sky-500/15 text-sky-300', badge: e.toUpperCase() }
-  }
   if (PDF_EXTS.has(e)) {
-    return { Icon: FileText, tileClass: 'bg-rose-500/15 text-rose-300', badge: 'PDF' }
+    return {
+      Icon: FileText,
+      tileClass: 'bg-rose-500/15 text-rose-300 border-rose-400/25',
+      pillClass: 'bg-rose-500/10 text-rose-300/90 border-rose-400/20',
+      badge: 'PDF'
+    }
   }
-  if (DOC_EXTS.has(e)) {
-    return { Icon: FileText, tileClass: 'bg-blue-500/15 text-blue-300', badge: e.toUpperCase() }
+  if (DOCX_EXTS.has(e)) {
+    return {
+      Icon: FileText,
+      tileClass: 'bg-sky-500/15 text-sky-300 border-sky-400/25',
+      pillClass: 'bg-sky-500/10 text-sky-300/90 border-sky-400/20',
+      badge: e.toUpperCase()
+    }
+  }
+  if (PPTX_EXTS.has(e)) {
+    return {
+      Icon: FileText,
+      tileClass: 'bg-amber-500/15 text-amber-300 border-amber-400/25',
+      pillClass: 'bg-amber-500/10 text-amber-300/90 border-amber-400/20',
+      badge: e.toUpperCase()
+    }
+  }
+  if (IMAGE_EXTS.has(e)) {
+    return {
+      Icon: ImageIcon,
+      tileClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/25',
+      pillClass: 'bg-emerald-500/10 text-emerald-300/90 border-emerald-400/20',
+      badge: e.toUpperCase()
+    }
   }
   if (SHEET_EXTS.has(e)) {
-    return { Icon: FileSpreadsheet, tileClass: 'bg-emerald-500/15 text-emerald-300', badge: e.toUpperCase() }
+    return {
+      Icon: FileSpreadsheet,
+      tileClass: 'bg-teal-500/15 text-teal-300 border-teal-400/25',
+      pillClass: 'bg-teal-500/10 text-teal-300/90 border-teal-400/20',
+      badge: e.toUpperCase()
+    }
+  }
+  if (MD_TXT_EXTS.has(e)) {
+    return {
+      Icon: FileText,
+      tileClass: 'bg-violet-500/15 text-violet-300 border-violet-400/25',
+      pillClass: 'bg-violet-500/10 text-violet-300/90 border-violet-400/20',
+      badge: e.toUpperCase()
+    }
   }
   if (CODE_EXTS.has(e)) {
-    return { Icon: FileCode, tileClass: 'bg-cyan-500/15 text-cyan-300', badge: e.toUpperCase() }
+    return {
+      Icon: FileCode,
+      tileClass: 'bg-cyan-500/15 text-cyan-300 border-cyan-400/25',
+      pillClass: 'bg-cyan-500/10 text-cyan-300/90 border-cyan-400/20',
+      badge: e.toUpperCase()
+    }
   }
   if (AUDIO_EXTS.has(e)) {
-    return { Icon: FileAudio, tileClass: 'bg-violet-500/15 text-violet-300', badge: e.toUpperCase() }
+    return {
+      Icon: FileAudio,
+      tileClass: 'bg-violet-500/15 text-violet-300 border-violet-400/25',
+      pillClass: 'bg-violet-500/10 text-violet-300/90 border-violet-400/20',
+      badge: e.toUpperCase()
+    }
   }
   if (VIDEO_EXTS.has(e)) {
-    return { Icon: FileVideo, tileClass: 'bg-fuchsia-500/15 text-fuchsia-300', badge: e.toUpperCase() }
+    return {
+      Icon: FileVideo,
+      tileClass: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-400/25',
+      pillClass: 'bg-fuchsia-500/10 text-fuchsia-300/90 border-fuchsia-400/20',
+      badge: e.toUpperCase()
+    }
   }
   if (ARCHIVE_EXTS.has(e)) {
-    return { Icon: Archive, tileClass: 'bg-amber-500/15 text-amber-300', badge: e.toUpperCase() }
+    return {
+      Icon: Archive,
+      tileClass: 'bg-amber-500/15 text-amber-300 border-amber-400/25',
+      pillClass: 'bg-amber-500/10 text-amber-300/90 border-amber-400/20',
+      badge: e.toUpperCase()
+    }
   }
   return {
     Icon: File,
-    tileClass: 'bg-white/[0.07] text-[#A1A1AA]',
+    tileClass: 'bg-white/[0.07] text-[#A1A1AA] border-white/[0.10]',
+    pillClass: 'bg-white/[0.05] text-white/55 border-white/[0.09]',
     badge: e ? e.slice(0, 5).toUpperCase() : 'FILE'
   }
 }
@@ -80,15 +145,15 @@ function getFileVisualMeta(ext, isDirectory) {
 function ShelfEmptyIllustration({ isDragOver }) {
   return (
     <div
-      className={`relative w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-all duration-200 ${
+      className={`relative w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border transition-all duration-200 ${
         isDragOver
-          ? 'bg-sky-500/15 border border-sky-400/40 scale-105'
-          : 'bg-white/[0.04] border border-white/[0.08]'
+          ? 'bg-gradient-to-br from-cyan-500/25 to-violet-500/25 border-cyan-400/45 text-cyan-200 shadow-[0_0_24px_rgba(34,211,238,0.22)] scale-105'
+          : 'bg-gradient-to-br from-cyan-500/15 to-violet-500/15 border-cyan-400/20 text-cyan-300 shadow-[0_0_20px_rgba(34,211,238,0.12)]'
       }`}
     >
       <svg
-        width="28"
-        height="28"
+        width="22"
+        height="22"
         viewBox="0 0 28 28"
         fill="none"
         className="pointer-events-none"
@@ -103,8 +168,8 @@ function ShelfEmptyIllustration({ isDragOver }) {
           rx="2.2"
           transform="rotate(-8 5 4.5)"
           fill="rgba(255,255,255,0.06)"
-          stroke="rgba(255,255,255,0.18)"
-          strokeWidth="1.1"
+          stroke="rgba(255,255,255,0.22)"
+          strokeWidth="1.2"
         />
         {/* Front crisp file card */}
         <rect
@@ -113,9 +178,9 @@ function ShelfEmptyIllustration({ isDragOver }) {
           width="12"
           height="15"
           rx="2.4"
-          fill="#111620"
-          stroke={isDragOver ? '#38BDF8' : 'rgba(229,231,235,0.45)'}
-          strokeWidth="1.2"
+          fill="#0E1520"
+          stroke={isDragOver ? '#67E8F9' : 'rgba(165,243,252,0.75)'}
+          strokeWidth="1.25"
         />
         {/* Subtle document lines */}
         <line
@@ -123,7 +188,7 @@ function ShelfEmptyIllustration({ isDragOver }) {
           y1="8.5"
           x2="19.5"
           y2="8.5"
-          stroke={isDragOver ? '#7DD3FC' : 'rgba(161,161,170,0.65)'}
+          stroke={isDragOver ? '#A5F3FC' : 'rgba(165,243,252,0.75)'}
           strokeWidth="1.2"
           strokeLinecap="round"
         />
@@ -132,7 +197,7 @@ function ShelfEmptyIllustration({ isDragOver }) {
           y1="11.8"
           x2="18"
           y2="11.8"
-          stroke="rgba(161,161,170,0.4)"
+          stroke="rgba(196,181,253,0.65)"
           strokeWidth="1.2"
           strokeLinecap="round"
         />
@@ -141,15 +206,15 @@ function ShelfEmptyIllustration({ isDragOver }) {
           y1="15.1"
           x2="16.5"
           y2="15.1"
-          stroke="rgba(56,189,248,0.75)"
+          stroke="rgba(34,211,238,0.85)"
           strokeWidth="1.2"
           strokeLinecap="round"
         />
         {/* Shelf ledge */}
         <path
           d="M 4 22.5 L 24 22.5"
-          stroke={isDragOver ? '#38BDF8' : 'rgba(56,189,248,0.55)'}
-          strokeWidth="1.6"
+          stroke={isDragOver ? '#22D3EE' : 'rgba(34,211,238,0.65)'}
+          strokeWidth="1.7"
           strokeLinecap="round"
         />
       </svg>
@@ -160,7 +225,8 @@ function ShelfEmptyIllustration({ isDragOver }) {
 export default function ShelfModule({
   externalDragOver = false,
   pendingDrop = null,
-  onConsumePendingDrop = null
+  onConsumePendingDrop = null,
+  onSendToConverter = null
 } = {}) {
   const [files, setFiles] = useState(() => loadShelfFiles())
   const [isDragOver, setIsDragOver] = useState(false)
@@ -325,6 +391,9 @@ export default function ShelfModule({
 
       if (toAdd.length > 0) {
         updateFiles((prev) => [...toAdd, ...prev].slice(0, MAX_SHELF_ITEMS))
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('milu:companion-react', { detail: { type: 'excited' } }))
+        }
         if (duplicateCount > 0) {
           showStatus(
             `Added ${toAdd.length} · ${duplicateCount} already on shelf`,
@@ -734,12 +803,23 @@ export default function ShelfModule({
 
   const missingCount = files.filter((f) => !f.exists).length
   const validFiles = files.filter((f) => f.exists)
+  const convertibleFiles = files.filter((f) => f.exists && !f.isDirectory && f.ext !== 'folder')
   const selectedFiles = files.filter((f) => selectedPaths.has(toShelfPathKey(f.path)))
   const validSelectedFiles = selectedFiles.filter((f) => f.exists)
   const selectedCount = selectedFiles.length
   const hasSelection = selectedCount > 0
   const allSelected = files.length > 0 && selectedCount === files.length
   const effectiveDragOver = isDragOver || Boolean(externalDragOver)
+
+  const emptyMicroBadges = [
+    { label: 'DRAG OUT', cls: 'bg-sky-500/10 border-sky-400/20 text-sky-300/85' },
+    { label: 'FILES', cls: 'bg-cyan-500/10 border-cyan-400/20 text-cyan-300/85' },
+    { label: 'FOLDERS', cls: 'bg-amber-500/10 border-amber-400/20 text-amber-300/85' },
+    { label: 'COPY ALL', cls: 'bg-emerald-500/10 border-emerald-400/20 text-emerald-300/85' },
+    typeof onSendToConverter === 'function'
+      ? { label: 'CONVERT', cls: 'bg-violet-500/10 border-violet-400/20 text-violet-300/85' }
+      : { label: 'SAFE KEEP', cls: 'bg-violet-500/10 border-violet-400/20 text-violet-300/85' }
+  ]
 
   return (
     <div
@@ -750,10 +830,10 @@ export default function ShelfModule({
       onDrop={handleDrop}
       className="relative w-full h-full flex flex-col justify-between py-0.5 px-1.5 select-none text-[#E5E7EB] pointer-events-auto"
     >
-      {/* Top Header Strip */}
+      {/* Top Header Strip (1:1 visual rhythm with ConverterModule) */}
       <div className="w-full h-[20px] flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="text-[9.5px] font-semibold tracking-[0.18em] uppercase text-[#A1A1AA] leading-none shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[10px] font-semibold tracking-[0.14em] uppercase text-white/45 leading-none shrink-0">
             File Shelf
           </span>
 
@@ -765,12 +845,12 @@ export default function ShelfModule({
                 onClick={handleToggleSelectAll}
                 onMouseDown={(e) => e.stopPropagation()}
                 title={allSelected ? 'Deselect all' : 'Select all items'}
-                className="inline-flex items-center gap-1 px-1.5 h-[18px] rounded-md bg-sky-500/15 border border-sky-400/30 text-[9.5px] font-medium text-sky-300 hover:bg-sky-500/25 transition-colors cursor-pointer pointer-events-auto shrink-0"
+                className="inline-flex items-center gap-1 px-1.5 h-[18px] rounded-full bg-cyan-500/15 border border-cyan-400/35 text-[9px] font-medium text-cyan-200 hover:bg-cyan-500/25 transition-colors cursor-pointer pointer-events-auto shrink-0"
               >
                 {allSelected ? (
-                  <Check size={11} strokeWidth={2.5} className="pointer-events-none" />
+                  <Check size={10} strokeWidth={2.5} className="pointer-events-none" />
                 ) : (
-                  <Minus size={11} strokeWidth={2.5} className="pointer-events-none" />
+                  <Minus size={10} strokeWidth={2.5} className="pointer-events-none" />
                 )}
                 <span className="tabular-nums">{selectedCount} selected</span>
               </button>
@@ -782,9 +862,9 @@ export default function ShelfModule({
                 onMouseDown={(e) => e.stopPropagation()}
                 title="Clear selection (Esc)"
                 aria-label="Clear selection"
-                className="w-[18px] h-[18px] rounded-md flex items-center justify-center text-[#8E939E] hover:text-[#E5E7EB] hover:bg-white/[0.08] transition-colors cursor-pointer pointer-events-auto shrink-0"
+                className="w-[18px] h-[18px] rounded-md flex items-center justify-center text-white/45 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer pointer-events-auto shrink-0"
               >
-                <X size={12} strokeWidth={2} className="pointer-events-none" />
+                <X size={11} strokeWidth={2} className="pointer-events-none" />
               </button>
             </div>
           ) : (
@@ -792,23 +872,33 @@ export default function ShelfModule({
               {files.length > 0 && !statusBanner && (
                 <span
                   data-testid="shelf-count"
-                  className="text-[10px] font-medium text-[#9CA3AF] tabular-nums leading-none shrink-0"
+                  className="inline-flex items-center gap-1 px-1.5 py-[2px] rounded-full border bg-white/[0.04] border-white/[0.08] text-[9px] font-medium text-white/60 leading-none shrink-0 tabular-nums"
                 >
-                  {files.length} {files.length === 1 ? 'item' : 'items'}
-                  {missingCount > 0 ? ` · ${missingCount} missing` : ''}
+                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shadow-[0_0_6px_rgba(34,211,238,0.75)] shrink-0" />
+                  <span>
+                    {files.length} {files.length === 1 ? 'item' : 'items'}
+                    {missingCount > 0 ? ` · ${missingCount} missing` : ''}
+                  </span>
                 </span>
               )}
 
               {statusBanner && (
                 <span
                   data-testid="shelf-status-banner"
-                  className={`text-[9.5px] font-medium px-1.5 py-0.5 rounded-full leading-none truncate ${
+                  className={`inline-flex items-center gap-1 px-1.5 py-[2px] rounded-full border text-[9px] font-medium leading-none truncate ${
                     statusBanner.tone === 'warn'
-                      ? 'bg-amber-500/15 text-amber-300 border border-amber-400/25'
-                      : 'bg-sky-500/15 text-sky-300 border border-sky-400/25'
+                      ? 'bg-amber-500/10 border-amber-400/25 text-amber-200/90'
+                      : 'bg-cyan-500/10 border-cyan-400/25 text-cyan-200/90'
                   }`}
                 >
-                  {statusBanner.text}
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      statusBanner.tone === 'warn'
+                        ? 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.75)]'
+                        : 'bg-cyan-400 shadow-[0_0_6px_rgba(34,211,238,0.75)]'
+                    }`}
+                  />
+                  <span className="truncate">{statusBanner.text}</span>
                 </span>
               )}
             </>
@@ -830,20 +920,20 @@ export default function ShelfModule({
                       ? `Copy ${validSelectedFiles.length} selected item(s) to clipboard (paste with Ctrl+V)`
                       : 'Selected items are missing on disk'
                   }
-                  className={`inline-flex items-center gap-1 px-2 h-[20px] rounded-md text-[10px] font-medium transition-colors cursor-pointer pointer-events-auto disabled:opacity-35 disabled:cursor-not-allowed ${
+                  className={`inline-flex items-center gap-1 px-2 h-[20px] rounded-lg text-[9.5px] font-medium border transition-all cursor-pointer pointer-events-auto disabled:opacity-35 disabled:cursor-not-allowed ${
                     batchCopiedState?.kind === 'selected'
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
-                      : 'bg-sky-500/15 text-sky-300 hover:bg-sky-500/25 border border-sky-400/25'
+                      ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/35'
+                      : 'bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25 border-cyan-400/30'
                   }`}
                 >
                   {batchCopiedState?.kind === 'selected' ? (
                     <>
-                      <Check size={12} strokeWidth={2.5} className="pointer-events-none" />
+                      <Check size={11} strokeWidth={2.5} className="pointer-events-none" />
                       <span>Copied {batchCopiedState.count}</span>
                     </>
                   ) : (
                     <>
-                      <Copy size={12} strokeWidth={2} className="pointer-events-none" />
+                      <Copy size={11} strokeWidth={2} className="pointer-events-none" />
                       <span>Copy ({validSelectedFiles.length})</span>
                     </>
                   )}
@@ -855,9 +945,9 @@ export default function ShelfModule({
                   onClick={handleRemoveSelected}
                   onMouseDown={(e) => e.stopPropagation()}
                   title="Remove selected items from shelf (keeps original files on disk)"
-                  className="inline-flex items-center gap-1 px-2 h-[20px] rounded-md text-[10px] font-medium text-[#D1D5DB] hover:text-rose-300 bg-white/[0.05] hover:bg-rose-500/15 border border-white/[0.08] hover:border-rose-400/30 transition-colors cursor-pointer pointer-events-auto"
+                  className="inline-flex items-center gap-1 px-2 h-[20px] rounded-lg text-[9.5px] font-medium text-white/75 hover:text-rose-200 bg-white/[0.04] hover:bg-rose-500/15 border border-white/[0.08] hover:border-rose-400/30 transition-all cursor-pointer pointer-events-auto"
                 >
-                  <Trash2 size={12} strokeWidth={2} className="pointer-events-none" />
+                  <Trash2 size={11} strokeWidth={2} className="pointer-events-none" />
                   <span>Remove ({selectedCount})</span>
                 </button>
               </>
@@ -870,23 +960,40 @@ export default function ShelfModule({
                     onClick={(e) => handleCopyBatch(files, 'all', e)}
                     onMouseDown={(e) => e.stopPropagation()}
                     title="Copy all valid shelf files and folders to clipboard (paste with Ctrl+V)"
-                    className={`inline-flex items-center gap-1 px-2 h-[20px] rounded-md text-[10px] font-medium transition-colors cursor-pointer pointer-events-auto ${
+                    className={`inline-flex items-center gap-1 px-2 h-[20px] rounded-lg border text-[9.5px] font-medium transition-all cursor-pointer pointer-events-auto ${
                       batchCopiedState?.kind === 'all'
-                        ? 'text-emerald-300 bg-emerald-500/15'
-                        : 'text-[#9CA3AF] hover:text-sky-300 hover:bg-white/[0.08]'
+                        ? 'text-emerald-200 bg-emerald-500/15 border-emerald-400/30'
+                        : 'text-white/70 hover:text-cyan-200 bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] hover:border-cyan-400/25'
                     }`}
                   >
                     {batchCopiedState?.kind === 'all' ? (
                       <>
-                        <Check size={12} strokeWidth={2.5} className="pointer-events-none" />
+                        <Check size={11} strokeWidth={2.5} className="pointer-events-none" />
                         <span>Copied all</span>
                       </>
                     ) : (
                       <>
-                        <Copy size={12} strokeWidth={2} className="pointer-events-none" />
+                        <Copy size={11} strokeWidth={2} className="pointer-events-none" />
                         <span>Copy all</span>
                       </>
                     )}
+                  </button>
+                )}
+
+                {typeof onSendToConverter === 'function' && convertibleFiles.length >= 2 && (
+                  <button
+                    type="button"
+                    data-testid="shelf-convert-all-btn"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onSendToConverter(convertibleFiles.map((f) => f.path))
+                    }}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    title="Convert all files"
+                    aria-label="Convert all files"
+                    className="w-6 h-[20px] rounded-lg bg-white/[0.04] hover:bg-cyan-500/15 border border-white/[0.08] hover:border-cyan-400/30 flex items-center justify-center text-white/65 hover:text-cyan-200 transition-all cursor-pointer pointer-events-auto"
+                  >
+                    <ArrowLeftRight size={12} strokeWidth={2} className="pointer-events-none" />
                   </button>
                 )}
 
@@ -897,9 +1004,9 @@ export default function ShelfModule({
                   onMouseDown={(e) => e.stopPropagation()}
                   disabled={isBusy}
                   title="Browse files to add to shelf"
-                  className="inline-flex items-center gap-1 px-1.5 h-[20px] rounded-md text-[10px] font-medium text-[#9CA3AF] hover:text-[#E5E7EB] hover:bg-white/[0.08] disabled:opacity-40 transition-colors cursor-pointer pointer-events-auto"
+                  className="inline-flex items-center gap-1 px-1.5 h-[20px] rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-[9.5px] font-medium text-white/70 hover:text-white disabled:opacity-40 transition-all cursor-pointer pointer-events-auto"
                 >
-                  <Plus size={13} strokeWidth={2} className="pointer-events-none" />
+                  <Plus size={12} strokeWidth={2} className="pointer-events-none" />
                   <span>Add</span>
                 </button>
 
@@ -911,9 +1018,9 @@ export default function ShelfModule({
                   disabled={isBusy}
                   title="Browse folders to add to shelf"
                   aria-label="Add folder to shelf"
-                  className="w-6 h-[20px] rounded-md flex items-center justify-center text-[#9CA3AF] hover:text-[#E5E7EB] hover:bg-white/[0.08] disabled:opacity-40 transition-colors cursor-pointer pointer-events-auto"
+                  className="w-6 h-[20px] rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] flex items-center justify-center text-white/65 hover:text-white disabled:opacity-40 transition-all cursor-pointer pointer-events-auto"
                 >
-                  <FolderPlus size={13} strokeWidth={2} className="pointer-events-none" />
+                  <FolderPlus size={12} strokeWidth={2} className="pointer-events-none" />
                 </button>
 
                 <button
@@ -922,7 +1029,7 @@ export default function ShelfModule({
                   onClick={handleClearShelf}
                   onMouseDown={(e) => e.stopPropagation()}
                   title="Clear shelf list (original files stay on your PC)"
-                  className="inline-flex items-center px-1.5 h-[20px] rounded-md text-[10px] font-medium text-[#9CA3AF] hover:text-[#E5E7EB] hover:bg-white/[0.08] transition-colors cursor-pointer pointer-events-auto"
+                  className="inline-flex items-center px-1.5 h-[20px] rounded-lg bg-white/[0.04] hover:bg-rose-500/15 border border-white/[0.08] hover:border-rose-400/25 text-[9.5px] font-medium text-white/65 hover:text-rose-200 transition-all cursor-pointer pointer-events-auto"
                 >
                   Clear
                 </button>
@@ -932,33 +1039,40 @@ export default function ShelfModule({
         )}
       </div>
 
-      {/* Main Content Area: Compact Empty Drop Zone OR Scrollable File Collection */}
-      <div className="relative flex-1 min-h-0 pt-1.5 flex flex-col">
+      {/* Main Content Area: Exact Visual Twin Empty Drop Zone OR Scrollable File Collection */}
+      <div className="relative flex-1 min-h-0 pt-1.5 pb-0.5 flex flex-col">
         {files.length === 0 ? (
-          <div className="w-full h-full flex items-center">
+          <div
+            data-testid="shelf-empty-state"
+            onClick={handleBrowseFiles}
+            className={`relative w-full h-full rounded-2xl border px-3.5 py-2.5 flex flex-col justify-between overflow-hidden transition-all duration-200 cursor-pointer pointer-events-auto ${
+              effectiveDragOver
+                ? 'bg-gradient-to-b from-cyan-500/[0.10] to-violet-500/[0.05] border-cyan-400/55 shadow-[0_0_24px_rgba(34,211,238,0.16)]'
+                : 'bg-gradient-to-b from-white/[0.04] to-white/[0.015] hover:from-white/[0.055] hover:to-white/[0.02] border-white/[0.09] hover:border-white/[0.16]'
+            }`}
+          >
+            {/* Subtle Radial Aurora Ambient Glow Behind Drop Icon */}
             <div
-              data-testid="shelf-empty-state"
-              className={`w-full h-[94px] rounded-2xl border border-dashed px-4 flex items-center justify-between gap-3 transition-all duration-200 ${
+              aria-hidden="true"
+              className={`pointer-events-none absolute -top-6 -left-4 w-40 h-28 rounded-full blur-2xl transition-opacity duration-200 ${
                 effectiveDragOver
-                  ? 'bg-sky-500/[0.09] border-sky-400/65 shadow-[inset_0_0_24px_rgba(56,189,248,0.12)]'
-                  : 'bg-white/[0.025] border-white/[0.12] hover:border-white/[0.18]'
+                  ? 'opacity-90 bg-gradient-to-br from-cyan-500/20 to-violet-500/20'
+                  : 'opacity-70 bg-gradient-to-br from-cyan-500/10 to-violet-500/10'
               }`}
-            >
-              <div className="flex items-center gap-3 min-w-0">
+            />
+
+            <div className="relative z-10 flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <ShelfEmptyIllustration isDragOver={effectiveDragOver} />
 
                 <div className="min-w-0">
-                  <div
-                    className={`text-[12px] font-semibold leading-snug truncate transition-colors ${
-                      effectiveDragOver ? 'text-sky-300' : 'text-[#E5E7EB]'
-                    }`}
-                  >
-                    {effectiveDragOver ? 'Drop to stage files' : 'Your temporary file shelf'}
+                  <div className="text-[12.5px] font-semibold text-white/95 leading-tight truncate">
+                    {effectiveDragOver ? 'Drop to stage files' : 'Drop files to stage'}
                   </div>
-                  <div className="text-[10.5px] text-[#9CA3AF] leading-snug mt-0.5 truncate">
+                  <div className="text-[10.5px] text-white/50 leading-tight mt-0.5 whitespace-nowrap">
                     {effectiveDragOver
-                      ? 'Original files remain untouched on disk.'
-                      : 'Drop files or folders from Explorer to keep them within reach.'}
+                      ? 'Originals stay untouched on disk'
+                      : 'Hold files & folders for quick drag-out'}
                   </div>
                 </div>
               </div>
@@ -971,9 +1085,9 @@ export default function ShelfModule({
                   onMouseDown={(e) => e.stopPropagation()}
                   disabled={isBusy}
                   title="Browse files from your computer"
-                  className="h-[30px] px-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.12] hover:border-sky-400/40 text-[#E5E7EB] text-[11px] font-medium flex items-center gap-1.5 shrink-0 transition-colors disabled:opacity-45 cursor-pointer pointer-events-auto"
+                  className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] hover:border-cyan-400/30 text-[11.5px] font-medium text-white transition-all disabled:opacity-45 cursor-pointer pointer-events-auto"
                 >
-                  <FolderOpen size={14} strokeWidth={2} className="text-sky-300 pointer-events-none" />
+                  <FolderOpen size={13} strokeWidth={2} className="text-cyan-200/90 pointer-events-none" />
                   <span>Browse</span>
                 </button>
 
@@ -985,11 +1099,22 @@ export default function ShelfModule({
                   disabled={isBusy}
                   title="Browse folders from your computer"
                   aria-label="Browse folders"
-                  className="w-[30px] h-[30px] rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.10] hover:border-sky-400/40 text-[#9CA3AF] hover:text-sky-300 flex items-center justify-center shrink-0 transition-colors disabled:opacity-45 cursor-pointer pointer-events-auto"
+                  className="w-[31px] h-[31px] rounded-xl bg-white/[0.05] hover:bg-white/[0.11] border border-white/[0.09] hover:border-cyan-400/30 text-white/65 hover:text-cyan-200 flex items-center justify-center shrink-0 transition-all disabled:opacity-45 cursor-pointer pointer-events-auto"
                 >
-                  <FolderPlus size={14} strokeWidth={2} className="pointer-events-none" />
+                  <FolderPlus size={13} strokeWidth={2} className="pointer-events-none" />
                 </button>
               </div>
+            </div>
+
+            <div className="relative z-10 grid grid-cols-5 gap-1.5 pt-1.5 border-t border-white/[0.06]">
+              {emptyMicroBadges.map((b) => (
+                <span
+                  key={b.label}
+                  className={`text-[9.5px] font-semibold tracking-wide px-1.5 py-[2px] rounded-md border text-center leading-tight ${b.cls}`}
+                >
+                  {b.label}
+                </span>
+              ))}
             </div>
           </div>
         ) : (
@@ -998,7 +1123,7 @@ export default function ShelfModule({
             className="w-full h-full overflow-y-auto milu-shelf-scroll space-y-[4px] pr-0.5"
           >
             {files.map((file) => {
-              const { Icon, tileClass, badge } = getFileVisualMeta(file.ext, file.isDirectory)
+              const { Icon, tileClass, pillClass, badge } = getFileVisualMeta(file.ext, file.isDirectory)
               const formattedSize = formatFileSize(file.sizeBytes)
               const isMissing = !file.exists
               const isSelected = selectedPaths.has(toShelfPathKey(file.path))
@@ -1018,15 +1143,15 @@ export default function ShelfModule({
                         ? `Click to reveal ${file.name} in Explorer`
                         : `Click to open ${file.name}`
                   }
-                  className={`group h-[32px] px-2 rounded-xl border flex items-center justify-between gap-2 transition-colors pointer-events-auto ${
+                  className={`group h-[32px] px-2 rounded-xl border flex items-center justify-between gap-2 transition-all pointer-events-auto ${
                     isSelected
-                      ? 'bg-sky-400/[0.08] hover:bg-sky-400/[0.12] border-sky-400/35 cursor-pointer'
+                      ? 'bg-gradient-to-r from-cyan-500/[0.12] to-violet-500/[0.06] hover:from-cyan-500/[0.16] hover:to-violet-500/[0.09] border-cyan-400/40 cursor-pointer'
                       : isMissing
-                        ? 'bg-white/[0.02] hover:bg-white/[0.045] border-amber-400/20 cursor-default'
-                        : 'bg-white/[0.035] hover:bg-white/[0.075] border-white/[0.05] hover:border-white/[0.11] cursor-pointer'
+                        ? 'bg-white/[0.02] hover:bg-white/[0.04] border-amber-400/25 cursor-default'
+                        : 'bg-gradient-to-r from-white/[0.035] to-white/[0.02] hover:from-white/[0.065] hover:to-white/[0.035] border-white/[0.07] hover:border-cyan-400/25 cursor-pointer'
                   }`}
                 >
-                  {/* Left: Hover/Selection Checkbox + Thumbnail or File-Type Icon + Filename */}
+                  {/* Left: Hover/Selection Checkbox + Thumbnail or Color-Coded File-Type Icon + Filename */}
                   <div className="flex items-center min-w-0 flex-1">
                     <button
                       type="button"
@@ -1042,8 +1167,8 @@ export default function ShelfModule({
                           : 'w-0 mr-0 opacity-0 border-transparent overflow-hidden group-hover:w-4 group-hover:mr-1.5 group-hover:opacity-100 group-hover:border-white/25 focus:w-4 focus:mr-1.5 focus:opacity-100 focus:border-white/25'
                       } ${
                         isSelected
-                          ? 'bg-sky-400/25 border-sky-400/75 text-sky-300'
-                          : 'bg-white/[0.04] border-white/25 hover:border-sky-400/60 text-transparent'
+                          ? 'bg-cyan-400/25 border-cyan-400/75 text-cyan-200'
+                          : 'bg-white/[0.04] border-white/25 hover:border-cyan-400/60 text-transparent'
                       }`}
                     >
                       {isSelected && (
@@ -1052,11 +1177,11 @@ export default function ShelfModule({
                     </button>
 
                     <div
-                      className={`w-[22px] h-[22px] rounded-md shrink-0 mr-2 flex items-center justify-center overflow-hidden ${
+                      className={`w-[22px] h-[22px] rounded-md border shrink-0 mr-2 flex items-center justify-center overflow-hidden ${
                         isMissing
-                          ? 'bg-amber-500/15 text-amber-300'
+                          ? 'bg-amber-500/15 text-amber-300 border-amber-400/25'
                           : file.thumbnail
-                            ? 'bg-black/40 ring-1 ring-inset ring-white/15'
+                            ? 'bg-black/40 border-white/15'
                             : tileClass
                       }`}
                     >
@@ -1079,20 +1204,20 @@ export default function ShelfModule({
                       data-testid="shelf-file-name"
                       className={`text-[11.5px] font-medium truncate leading-[1.35] ${
                         isMissing
-                          ? 'text-[#9CA3AF] line-through decoration-[#737373]'
-                          : 'text-[#E5E7EB]'
+                          ? 'text-white/45 line-through decoration-white/30'
+                          : 'text-white/95'
                       }`}
                     >
                       {file.name}
                     </span>
                   </div>
 
-                  {/* Right: Compact Metadata + Subtle Hover Actions */}
+                  {/* Right: Compact Metadata + Converter Action + Subtle Hover Actions */}
                   <div className="flex items-center gap-1.5 shrink-0">
                     {isMissing ? (
                       <span
                         data-testid="shelf-missing-badge"
-                        className="text-[9px] font-medium px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-400/20 leading-none"
+                        className="text-[9px] font-medium px-1.5 py-[2px] rounded-md bg-amber-500/15 text-amber-300 border border-amber-400/20 leading-none"
                       >
                         Missing
                       </span>
@@ -1101,18 +1226,35 @@ export default function ShelfModule({
                         {formattedSize && (
                           <span
                             data-testid="shelf-file-size"
-                            className="text-[10px] font-medium text-[#9CA3AF] tabular-nums leading-none"
+                            className="text-[10px] font-medium text-white/45 tabular-nums leading-none"
                           >
                             {formattedSize}
                           </span>
                         )}
                         <span
                           data-testid="shelf-file-ext"
-                          className="text-[8.5px] font-semibold tracking-wider uppercase text-[#A1A1AA] bg-white/[0.06] px-1.5 py-0.5 rounded leading-none"
+                          className={`text-[8.5px] font-semibold tracking-wider uppercase px-1.5 py-[2px] rounded-md border leading-none ${pillClass}`}
                         >
                           {badge}
                         </span>
                       </>
+                    )}
+
+                    {!isMissing && !file.isDirectory && file.ext !== 'folder' && typeof onSendToConverter === 'function' && (
+                      <button
+                        type="button"
+                        data-testid="shelf-send-converter-btn"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onSendToConverter([file.path])
+                        }}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        title="Send to Converter"
+                        aria-label="Send to Converter"
+                        className="text-white/45 hover:text-cyan-300 hover:bg-cyan-500/15 border border-transparent hover:border-cyan-400/25 rounded-lg p-1 transition-all cursor-pointer pointer-events-auto shrink-0 flex items-center justify-center"
+                      >
+                        <ArrowLeftRight size={12} strokeWidth={2} className="pointer-events-none" />
+                      </button>
                     )}
 
                     <div
@@ -1138,7 +1280,7 @@ export default function ShelfModule({
                           className={`w-5 h-5 shrink-0 rounded-md flex items-center justify-center transition-colors cursor-pointer pointer-events-auto ${
                             copiedId === file.id
                               ? 'text-emerald-300 bg-emerald-500/15'
-                              : 'text-[#9CA3AF] hover:text-sky-300 hover:bg-white/[0.10]'
+                              : 'text-white/55 hover:text-cyan-200 hover:bg-white/[0.10]'
                           }`}
                         >
                           {copiedId === file.id ? (
@@ -1156,7 +1298,7 @@ export default function ShelfModule({
                           onClick={(e) => handleRevealFile(file, e)}
                           onMouseDown={(e) => e.stopPropagation()}
                           title="Show in Explorer"
-                          className="w-5 h-5 shrink-0 rounded-md flex items-center justify-center text-[#9CA3AF] hover:text-sky-300 hover:bg-white/[0.10] transition-colors cursor-pointer pointer-events-auto"
+                          className="w-5 h-5 shrink-0 rounded-md flex items-center justify-center text-white/55 hover:text-cyan-200 hover:bg-white/[0.10] transition-colors cursor-pointer pointer-events-auto"
                         >
                           <FolderSearch size={13} strokeWidth={2} className="pointer-events-none" />
                         </button>
@@ -1168,7 +1310,7 @@ export default function ShelfModule({
                         onClick={(e) => handleRemoveFile(file.id, e)}
                         onMouseDown={(e) => e.stopPropagation()}
                         title="Remove from shelf (keeps original file)"
-                        className="w-5 h-5 shrink-0 rounded-md flex items-center justify-center text-[#9CA3AF] hover:text-rose-300 hover:bg-white/[0.10] transition-colors cursor-pointer pointer-events-auto"
+                        className="w-5 h-5 shrink-0 rounded-md flex items-center justify-center text-white/55 hover:text-rose-300 hover:bg-rose-500/15 transition-colors cursor-pointer pointer-events-auto"
                       >
                         <X size={13} strokeWidth={2} className="pointer-events-none" />
                       </button>
@@ -1184,12 +1326,12 @@ export default function ShelfModule({
         {effectiveDragOver && files.length > 0 && (
           <div
             data-testid="shelf-drag-overlay"
-            className="absolute inset-x-0 top-1.5 bottom-0.5 z-20 rounded-xl bg-[#0B121B]/95 border border-dashed border-sky-400/70 flex flex-col items-center justify-center gap-0.5 pointer-events-none"
+            className="absolute inset-x-0 top-1.5 bottom-0.5 z-20 rounded-2xl bg-[#090D16]/90 backdrop-blur-md border border-cyan-400/55 shadow-[0_0_24px_rgba(34,211,238,0.18)] flex flex-col items-center justify-center gap-0.5 pointer-events-none"
           >
-            <span className="text-[12px] font-semibold text-sky-300">
-              Drop files to add to shelf
+            <span className="text-[12px] font-semibold text-cyan-200">
+              Drop to stage files
             </span>
-            <span className="text-[10px] text-[#A1A1AA]">
+            <span className="text-[10px] text-white/50">
               Duplicates are skipped automatically
             </span>
           </div>

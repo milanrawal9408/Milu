@@ -151,6 +151,168 @@ body,
   animation-play-state: paused !important;
 }
 
+@keyframes milu-eye-sleepy-breathe {
+  0%, 100% {
+    opacity: 0.72;
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, 0.8px, 0);
+  }
+}
+
+@keyframes milu-eye-music-vibe {
+  0%, 100% {
+    opacity: 0.9;
+    transform: translate3d(0, -1.5px, 0);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, 1.5px, 0);
+  }
+}
+
+@keyframes milu-eye-excited-bounce {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  22% {
+    transform: translate3d(0, -2.5px, 0) scale(1.06);
+  }
+  44% {
+    transform: translate3d(0, 0, 0) scale(0.98);
+  }
+  66% {
+    transform: translate3d(0, -1.8px, 0) scale(1.04);
+  }
+  84% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.milu-eye-sleepy-breathe {
+  animation: milu-eye-sleepy-breathe 4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.milu-eye-music-vibe {
+  animation: milu-eye-music-vibe 1.7s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes milu-music-groove {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  16% {
+    transform: translate3d(-1.5px, 1.5px, 0) rotate(-4deg);
+  }
+  33% {
+    transform: translate3d(0, -0.4px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(1.5px, 1.5px, 0) rotate(4deg);
+  }
+  67% {
+    transform: translate3d(0, -0.4px, 0) rotate(0deg);
+  }
+  83% {
+    transform: translate3d(-1.2px, 1.2px, 0) rotate(-3deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+.milu-eye-music-groove {
+  animation: milu-music-groove 3.2s cubic-bezier(0.37, 0, 0.63, 1) forwards;
+  will-change: transform;
+}
+
+@keyframes milu-music-note-drift {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 2px, 0) rotate(-4deg) scale(0.75);
+  }
+  22% {
+    opacity: 0.92;
+  }
+  75% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(4px, -11px, 0) rotate(8deg) scale(1);
+  }
+}
+
+.milu-music-note {
+  animation: milu-music-note-drift 1.8s ease-out both;
+  will-change: transform, opacity;
+}
+
+@keyframes milu-headphone-sway {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  28% {
+    transform: translate3d(0, 0.8px, 0) rotate(-2.5deg);
+  }
+  68% {
+    transform: translate3d(0, 0.2px, 0) rotate(2.5deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+.milu-eye-music-headphones {
+  animation: milu-headphone-sway 2.4s ease-in-out 0.38s both;
+  will-change: transform;
+}
+
+.milu-eye-excited-bounce {
+  animation: milu-eye-excited-bounce 0.85s cubic-bezier(0.22, 1, 0.36, 1) 1;
+  will-change: transform;
+}
+
+@keyframes milu-sleep-z-drift {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 2px, 0) scale(0.78);
+  }
+  18% {
+    opacity: 0.96;
+  }
+  75% {
+    opacity: 0.84;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(9px, -8px, 0) scale(1.08);
+  }
+}
+
+.milu-sleep-z {
+  animation: milu-sleep-z-drift 3s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes milu-fade-in-slow {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.milu-sleep-z-fade-in {
+  animation: milu-fade-in-slow 600ms ease-in forwards;
+  will-change: opacity;
+}
+
 /* =========================================================================
    MILU CONTINUOUS LIQUID GRADIENT (ORGANIC UNDULATING BOUNDARY, ZERO LINES)
    ========================================================================= */

@@ -1,8 +1,9 @@
-import React from 'react'
+import React, { Suspense, lazy } from 'react'
 import ReactDOM from 'react-dom/client'
-import App from './App.jsx'
-import SettingsWindowApp from './components/SettingsWindowApp.jsx'
 import './index.css'
+
+const App = lazy(() => import('./App.jsx'))
+const SettingsWindowApp = lazy(() => import('./components/SettingsWindowApp.jsx'))
 
 const isSettingsWindow =
   typeof window !== 'undefined' &&
@@ -18,6 +19,8 @@ console.log(
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    {isSettingsWindow ? <SettingsWindowApp /> : <App />}
+    <Suspense fallback={null}>
+      {isSettingsWindow ? <SettingsWindowApp /> : <App />}
+    </Suspense>
   </React.StrictMode>
 )

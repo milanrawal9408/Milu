@@ -1,4 +1,4 @@
-import { Music2, Timer, CheckSquare, Droplets, FolderDown, ClipboardList, Activity, CloudSun, CalendarDays, Bell } from 'lucide-react'
+import { Music2, Timer, CheckSquare, Droplets, FolderDown, ArrowLeftRight, ClipboardList, Activity, CloudSun, CalendarDays, Bell } from 'lucide-react'
 import { hexToRgb, isValidHex } from '../components/CompanionEyes.jsx'
 
 export const DEFAULT_ACCENT_COLOR = '#38bdf8'
@@ -58,6 +58,13 @@ export const MODULES_REGISTRY = [
     label: 'Quick File Shelf',
     description: 'Temporary file & folder staging shelf with drag-and-drop and copy.',
     icon: FolderDown
+  },
+  {
+    id: 'converter',
+    label: 'Converter',
+    description: 'Offline file converter for PDF, Word, Slides, Images, and Spreadsheets.',
+    icon: ArrowLeftRight,
+    defaultEnabled: true
   },
   {
     id: 'clipboard',
