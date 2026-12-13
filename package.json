@@ -12,10 +12,17 @@
     "build:win": "npm run build && electron-builder --win --x64"
   },
   "dependencies": {
+    "docx": "^9.16.2",
     "framer-motion": "^11.18.2",
+    "jszip": "^3.10.2",
     "lucide-react": "^0.475.0",
+    "mammoth": "^1.13.0",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "4.10.38",
+    "pptxgenjs": "^4.0.1",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",
@@ -30,17 +37,110 @@
   "build": {
     "appId": "com.milu.productivityisland",
     "productName": "Milu",
+    "asar": true,
+    "compression": "maximum",
+    "electronLanguages": [
+      "en-US"
+    ],
     "directories": {
       "output": "dist"
     },
     "files": [
-      "out/**/*"
+      "out/**/*",
+      "!build/**",
+      "!native/**",
+      "!scratch/**",
+      "!scripts/**",
+      "!docs/**",
+      "!**/*.md",
+      "!**/*.map",
+      "!**/*.pdb",
+      "!test/**",
+      "!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme,LICENSE,LICENSE.txt,license}",
+      "!**/node_modules/*/{test,__tests__,tests,powered-test,example,examples,docs}",
+      "!**/node_modules/**/*.d.ts",
+      "!**/node_modules/**/*.d.cts",
+      "!**/node_modules/**/*.d.mts",
+      "!**/node_modules/**/*.map",
+      "!**/node_modules/**/*.ts",
+      "!**/node_modules/lucide-react/**",
+      "!**/node_modules/framer-motion/**",
+      "!**/node_modules/motion-dom/**",
+      "!**/node_modules/motion-utils/**",
+      "!**/node_modules/react/**",
+      "!**/node_modules/react-dom/**",
+      "!**/node_modules/scheduler/**",
+      "!**/node_modules/@napi-rs/**",
+      "!**/node_modules/pdfjs-dist/build/**",
+      "!**/node_modules/pdfjs-dist/image_decoders/**",
+      "!**/node_modules/pdfjs-dist/legacy/image_decoders/**",
+      "!**/node_modules/pdfjs-dist/web/**",
+      "!**/node_modules/pdfjs-dist/legacy/web/**",
+      "!**/node_modules/pdfjs-dist/legacy/build/pdf.min.mjs",
+      "!**/node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs",
+      "!**/node_modules/pdfjs-dist/legacy/build/pdf.sandbox*",
+      "!**/node_modules/pdf-lib/{dist,es,src}/**",
+      "!**/node_modules/docx/dist/*.cjs",
+      "!**/node_modules/docx/dist/*.iife.js",
+      "!**/node_modules/pptxgenjs/dist/pptxgen.bundle.js",
+      "!**/node_modules/pptxgenjs/dist/pptxgen.cjs.js",
+      "!**/node_modules/pptxgenjs/dist/pptxgen.min.js",
+      "!**/node_modules/mammoth/mammoth.browser*",
+      "!**/node_modules/xlsx/formats.png",
+      "!**/node_modules/xlsx/dist/xlsx.full.min.js",
+      "!**/node_modules/xlsx/dist/xlsx.core.min.js",
+      "!**/node_modules/xlsx/dist/xlsx.mini.min.js",
+      "!**/node_modules/xlsx/dist/xlsx.extendscript.js",
+      "!**/node_modules/xlsx/dist/cpexcel.full.mjs",
+      "!**/node_modules/xlsx/dist/xlsx.zahl*",
+      "!**/node_modules/xlsx/dist/shim.min.js"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/fullscreen-detector.exe",
+        "to": "resources/fullscreen-detector.exe"
+      },
+      {
+        "from": "resources/media-bridge.exe",
+        "to": "resources/media-bridge.exe"
+      },
+      {
+        "from": "resources/clipboard-helper.exe",
+        "to": "resources/clipboard-helper.exe"
+      },
+      {
+        "from": "resources/hardware-hud-helper.exe",
+        "to": "resources/hardware-hud-helper.exe"
+      },
+      {
+        "from": "resources/icon.ico",
+        "to": "resources/icon.ico"
+      },
+      {
+        "from": "resources/icon.png",
+        "to": "resources/icon.png"
+      }
     ],
     "win": {
       "target": [
-        "nsis",
-        "portable"
-      ]
+        "nsis"
+      ],
+      "icon": "resources/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Milu",
+      "artifactName": "Milu-Setup-${version}.exe",
+      "installerIcon": "resources/icon.ico",
+      "uninstallerIcon": "resources/icon.ico",
+      "installerHeaderIcon": "resources/icon.ico",
+      "deleteAppDataOnUninstall": true,
+      "include": "build/installer.nsh"
     }
   }
 }

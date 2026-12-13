@@ -2,6 +2,28 @@
 @tailwind components;
 @tailwind utilities;
 
+@font-face {
+  font-family: 'Borel';
+  src: url('./assets/fonts/Borel-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+html,
+body,
+#root {
+  background: transparent !important;
+  background-color: transparent !important;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .drag-region {
   -webkit-app-region: drag;
 }
@@ -28,3 +50,622 @@
   background: rgba(255, 255, 255, 0.25);
 }
 
+/* Minimal hover-reveal scrollbar scoped to Tasks list */
+.milu-tasks-scroll::-webkit-scrollbar {
+  width: 3px;
+}
+
+.milu-tasks-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.milu-tasks-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999px;
+}
+
+.milu-tasks-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.milu-tasks-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* Minimal hover-reveal scrollbar scoped to Quick File Shelf */
+.milu-shelf-scroll::-webkit-scrollbar {
+  width: 3px;
+}
+
+.milu-shelf-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.milu-shelf-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999px;
+}
+
+.milu-shelf-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.milu-shelf-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* Hidden scrollbar scoped to horizontal decks (Clipboard & System Monitor) */
+.milu-clipboard-deck-scroll,
+.milu-system-deck-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.milu-clipboard-deck-scroll::-webkit-scrollbar,
+.milu-system-deck-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* =========================================================================
+   MILU LIVING COMPANION & AMBIENT AURORA ANIMATIONS
+   Strictly GPU-composited transforms & opacity (zero layout shifts / zero JS loop)
+   ========================================================================= */
+
+@keyframes milu-eye-blink {
+  0%, 20.6%, 22.3%, 53.6%, 54.9%, 55.3%, 56.4%, 81.6%, 83.3%, 100% {
+    transform: scaleY(1);
+  }
+  21.3%, 54.2%, 55.7%, 82.3% {
+    transform: scaleY(0.14);
+  }
+}
+
+@keyframes milu-eye-gaze {
+  0%, 24%, 38%, 62%, 76%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  27%, 34% {
+    transform: translate3d(2px, 0, 0);
+  }
+  65%, 72% {
+    transform: translate3d(-2px, 0, 0);
+  }
+}
+.milu-eye-blink {
+  animation: milu-eye-blink 17s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  transform-origin: center center;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+.milu-eye-gaze {
+  animation: milu-eye-gaze 23s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+.milu-paused,
+.milu-paused * {
+  animation-play-state: paused !important;
+}
+
+@keyframes milu-eye-sleepy-breathe {
+  0%, 100% {
+    opacity: 0.72;
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, 0.8px, 0);
+  }
+}
+
+@keyframes milu-eye-music-vibe {
+  0%, 100% {
+    opacity: 0.9;
+    transform: translate3d(0, -1.5px, 0);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, 1.5px, 0);
+  }
+}
+
+@keyframes milu-eye-excited-bounce {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  22% {
+    transform: translate3d(0, -2.5px, 0) scale(1.06);
+  }
+  44% {
+    transform: translate3d(0, 0, 0) scale(0.98);
+  }
+  66% {
+    transform: translate3d(0, -1.8px, 0) scale(1.04);
+  }
+  84% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.milu-eye-sleepy-breathe {
+  animation: milu-eye-sleepy-breathe 4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.milu-eye-music-vibe {
+  animation: milu-eye-music-vibe 1.7s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes milu-music-groove {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  16% {
+    transform: translate3d(-1.5px, 1.5px, 0) rotate(-4deg);
+  }
+  33% {
+    transform: translate3d(0, -0.4px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(1.5px, 1.5px, 0) rotate(4deg);
+  }
+  67% {
+    transform: translate3d(0, -0.4px, 0) rotate(0deg);
+  }
+  83% {
+    transform: translate3d(-1.2px, 1.2px, 0) rotate(-3deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+.milu-eye-music-groove {
+  animation: milu-music-groove 3.2s cubic-bezier(0.37, 0, 0.63, 1) forwards;
+  will-change: transform;
+}
+
+@keyframes milu-music-note-drift {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 2px, 0) rotate(-4deg) scale(0.75);
+  }
+  22% {
+    opacity: 0.92;
+  }
+  75% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(4px, -11px, 0) rotate(8deg) scale(1);
+  }
+}
+
+.milu-music-note {
+  animation: milu-music-note-drift 1.8s ease-out both;
+  will-change: transform, opacity;
+}
+
+@keyframes milu-headphone-sway {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  28% {
+    transform: translate3d(0, 0.8px, 0) rotate(-2.5deg);
+  }
+  68% {
+    transform: translate3d(0, 0.2px, 0) rotate(2.5deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+.milu-eye-music-headphones {
+  animation: milu-headphone-sway 2.4s ease-in-out 0.38s both;
+  will-change: transform;
+}
+
+.milu-eye-excited-bounce {
+  animation: milu-eye-excited-bounce 0.85s cubic-bezier(0.22, 1, 0.36, 1) 1;
+  will-change: transform;
+}
+
+@keyframes milu-sleep-z-drift {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 2px, 0) scale(0.78);
+  }
+  18% {
+    opacity: 0.96;
+  }
+  75% {
+    opacity: 0.84;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(9px, -8px, 0) scale(1.08);
+  }
+}
+
+.milu-sleep-z {
+  animation: milu-sleep-z-drift 3s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes milu-fade-in-slow {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.milu-sleep-z-fade-in {
+  animation: milu-fade-in-slow 600ms ease-in forwards;
+  will-change: opacity;
+}
+
+/* =========================================================================
+   MILU CONTINUOUS LIQUID GRADIENT (ORGANIC UNDULATING BOUNDARY, ZERO LINES)
+   ========================================================================= */
+
+.milu-organic-mask-shaper {
+  position: absolute;
+  inset: -4px -7px -7px -7px;
+  transform-origin: 50% 100%;
+  -webkit-mask-image:
+    radial-gradient(ellipse 85px 36px at 0% 100%, black 50%, transparent 88%),
+    radial-gradient(ellipse 85px 36px at 100% 100%, black 50%, transparent 88%),
+    radial-gradient(ellipse 75px 32px at 22% 100%, black 36%, transparent 82%),
+    radial-gradient(ellipse 64px 23.5px at 37% 100%, black 25%, transparent 75%),
+    radial-gradient(ellipse 71.5px 19px at 50% 100%, black 20%, transparent 70%),
+    radial-gradient(ellipse 64px 25.5px at 64% 100%, black 25%, transparent 75%),
+    radial-gradient(ellipse 77px 31px at 82% 100%, black 36%, transparent 82%),
+    linear-gradient(to bottom, transparent 0%, transparent 52%, black 82%);
+  mask-image:
+    radial-gradient(ellipse 85px 36px at 0% 100%, black 50%, transparent 88%),
+    radial-gradient(ellipse 85px 36px at 100% 100%, black 50%, transparent 88%),
+    radial-gradient(ellipse 75px 32px at 22% 100%, black 36%, transparent 82%),
+    radial-gradient(ellipse 64px 23.5px at 37% 100%, black 25%, transparent 75%),
+    radial-gradient(ellipse 71.5px 19px at 50% 100%, black 20%, transparent 70%),
+    radial-gradient(ellipse 64px 25.5px at 64% 100%, black 25%, transparent 75%),
+    radial-gradient(ellipse 77px 31px at 82% 100%, black 36%, transparent 82%),
+    linear-gradient(to bottom, transparent 0%, transparent 52%, black 82%);
+  animation: milu-mask-undulate 11s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes milu-mask-undulate {
+  0% {
+    transform: translate3d(-3px, 0.4px, 0) scale(0.99, 1.02);
+  }
+  35% {
+    transform: translate3d(2px, -1.0px, 0) scale(1.01, 0.98);
+  }
+  70% {
+    transform: translate3d(-1px, 0.6px, 0) scale(1.0, 1.01);
+  }
+  100% {
+    transform: translate3d(3px, -0.4px, 0) scale(1.02, 0.99);
+  }
+}
+
+.milu-liquid-field-base {
+  position: absolute;
+  bottom: -5px;
+  left: -15%;
+  width: 130%;
+  height: 41px;
+  background: linear-gradient(
+    90deg,
+    rgba(6, 182, 212, 0.78) 0%,
+    rgba(14, 165, 233, 0.72) 18%,
+    rgba(37, 99, 235, 0.76) 36%,
+    rgba(96, 96, 255, 0.82) 52%,
+    rgba(147, 51, 234, 0.78) 70%,
+    rgba(217, 70, 239, 0.82) 86%,
+    rgba(255, 84, 255, 0.80) 100%
+  );
+  opacity: 0.90;
+  animation: milu-liquid-field-drift 14s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.milu-liquid-light-left {
+  position: absolute;
+  bottom: -4px;
+  left: -15px;
+  width: 220px;
+  height: 46px;
+  background: radial-gradient(
+    ellipse 110px 28px at 45% 100%,
+    rgba(6, 182, 212, 0.92) 0%,
+    rgba(14, 165, 233, 0.68) 30%,
+    rgba(37, 99, 235, 0.35) 60%,
+    transparent 100%
+  );
+  mix-blend-mode: screen;
+  animation: milu-liquid-drift-left 10s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+.milu-liquid-light-center {
+  position: absolute;
+  bottom: -4px;
+  left: calc(50% - 110px);
+  width: 220px;
+  height: 46px;
+  background: radial-gradient(
+    ellipse 110px 29px at 50% 100%,
+    rgba(96, 96, 255, 0.94) 0%,
+    rgba(79, 70, 229, 0.70) 32%,
+    rgba(139, 92, 246, 0.38) 64%,
+    transparent 100%
+  );
+  mix-blend-mode: screen;
+  animation: milu-liquid-drift-center 12s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+.milu-liquid-light-right {
+  position: absolute;
+  bottom: -4px;
+  right: -15px;
+  width: 220px;
+  height: 46px;
+  background: radial-gradient(
+    ellipse 110px 28px at 55% 100%,
+    rgba(255, 84, 255, 0.94) 0%,
+    rgba(217, 70, 239, 0.70) 32%,
+    rgba(168, 85, 247, 0.35) 64%,
+    transparent 100%
+  );
+  mix-blend-mode: screen;
+  animation: milu-liquid-drift-right 9.5s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+/* =========================================================================
+   MILU NOTIFICATION PEEK AURORA (462PX EXPANDED ISLAND BOTTOM GLOW)
+   ========================================================================= */
+
+.milu-peek-aurora-mask {
+  position: absolute;
+  inset: 0;
+  border-bottom-left-radius: 28.6px;
+  border-bottom-right-radius: 28.6px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to top, black 20%, rgba(0, 0, 0, 0.65) 60%, transparent 100%);
+  mask-image: linear-gradient(to top, black 20%, rgba(0, 0, 0, 0.65) 60%, transparent 100%);
+}
+
+.milu-peek-aurora-base {
+  position: absolute;
+  bottom: -3px;
+  left: -8%;
+  width: 116%;
+  height: 38px;
+  background: linear-gradient(
+    90deg,
+    rgba(6, 182, 212, 0.85) 0%,
+    rgba(14, 165, 233, 0.80) 18%,
+    rgba(37, 99, 235, 0.82) 36%,
+    rgba(96, 96, 255, 0.88) 52%,
+    rgba(147, 51, 234, 0.84) 70%,
+    rgba(217, 70, 239, 0.88) 86%,
+    rgba(255, 84, 255, 0.84) 100%
+  );
+  opacity: 0.92;
+  animation: milu-liquid-field-drift 14s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.milu-peek-aurora-left {
+  position: absolute;
+  bottom: -3px;
+  left: -15px;
+  width: 220px;
+  height: 42px;
+  background: radial-gradient(
+    ellipse 110px 26px at 45% 100%,
+    rgba(6, 182, 212, 0.94) 0%,
+    rgba(14, 165, 233, 0.70) 32%,
+    rgba(37, 99, 235, 0.35) 64%,
+    transparent 100%
+  );
+  mix-blend-mode: screen;
+  animation: milu-liquid-drift-left 10s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+.milu-peek-aurora-center {
+  position: absolute;
+  bottom: -3px;
+  left: calc(50% - 110px);
+  width: 220px;
+  height: 42px;
+  background: radial-gradient(
+    ellipse 110px 28px at 50% 100%,
+    rgba(96, 96, 255, 0.95) 0%,
+    rgba(79, 70, 229, 0.72) 32%,
+    rgba(139, 92, 246, 0.38) 64%,
+    transparent 100%
+  );
+  mix-blend-mode: screen;
+  animation: milu-liquid-drift-center 12s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+.milu-peek-aurora-right {
+  position: absolute;
+  bottom: -3px;
+  right: -15px;
+  width: 220px;
+  height: 42px;
+  background: radial-gradient(
+    ellipse 110px 26px at 55% 100%,
+    rgba(255, 84, 255, 0.95) 0%,
+    rgba(217, 70, 239, 0.72) 32%,
+    rgba(168, 85, 247, 0.36) 64%,
+    transparent 100%
+  );
+  mix-blend-mode: screen;
+  animation: milu-liquid-drift-right 9.5s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+.milu-peek-aurora-sheen {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  height: 1.5px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(6, 182, 212, 0.75) 15%,
+    rgba(96, 96, 255, 0.85) 50%,
+    rgba(217, 70, 239, 0.80) 85%,
+    transparent 100%
+  );
+  filter: blur(0.5px);
+  pointer-events: none;
+}
+
+@keyframes milu-liquid-field-drift {
+  0% {
+    transform: translate3d(-10px, 0, 0) scaleY(0.94);
+  }
+  50% {
+    transform: translate3d(6px, -1.5px, 0) scaleY(1.06);
+  }
+  100% {
+    transform: translate3d(14px, 0.5px, 0) scaleY(0.96);
+  }
+}
+
+@keyframes milu-liquid-drift-left {
+  0% {
+    transform: translate3d(-5px, 1px, 0) scale(0.95, 1.05);
+    opacity: 0.82;
+  }
+  50% {
+    transform: translate3d(7px, -2px, 0) scale(1.06, 0.94);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(2px, 0px, 0) scale(1.02, 1.0);
+    opacity: 0.88;
+  }
+}
+
+@keyframes milu-liquid-drift-center {
+  0% {
+    transform: translate3d(6px, -1px, 0) scale(1.05, 0.95);
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate3d(-6px, 1.5px, 0) scale(0.94, 1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-10px, -1px, 0) scale(1.03, 0.98);
+    opacity: 0.90;
+  }
+}
+
+@keyframes milu-liquid-drift-right {
+  0% {
+    transform: translate3d(5px, -1.5px, 0) scale(1.04, 0.96);
+    opacity: 0.82;
+  }
+  50% {
+    transform: translate3d(-7px, 1px, 0) scale(0.95, 1.05);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-1px, 0px, 0) scale(1.01, 1.0);
+    opacity: 0.88;
+  }
+}
+
+/* =========================================================================
+   MILU WATER TRACKER — LIGHTWEIGHT LIQUID WAVE ANIMATIONS
+   GPU-composited translate3d only; pauses automatically under reduced motion
+   ========================================================================= */
+
+@keyframes milu-water-wave-front {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-76px, 0, 0);
+  }
+}
+
+@keyframes milu-water-wave-back {
+  0% {
+    transform: translate3d(-76px, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.milu-water-wave-front {
+  animation: milu-water-wave-front 4.4s linear infinite;
+  will-change: transform;
+}
+
+.milu-water-wave-back {
+  animation: milu-water-wave-back 6.8s linear infinite;
+  will-change: transform;
+}
+
+/* =========================================================================
+   MILU LIVE SYNCED LYRICS — COMPACT BOUNCING 3-DOT WAVE
+   Guaranteed frame-1 staggered bouncing for song intro & instrumental gaps
+   ========================================================================= */
+
+@keyframes milu-lyric-dot-bounce {
+  0%, 58%, 100% {
+    transform: translateY(0px) scale(0.92);
+    opacity: 0.4;
+  }
+  28% {
+    transform: translateY(-5px) scale(1.12);
+    opacity: 1;
+  }
+}
+
+.milu-lyric-dot {
+  animation: milu-lyric-dot-bounce 1.05s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .milu-eye-blink,
+  .milu-eye-gaze,
+  .milu-organic-mask-shaper,
+  .milu-liquid-field-base,
+  .milu-liquid-light-left,
+  .milu-liquid-light-center,
+  .milu-liquid-light-right,
+  .milu-peek-aurora-base,
+  .milu-peek-aurora-left,
+  .milu-peek-aurora-center,
+  .milu-peek-aurora-right,
+  .milu-water-wave-front,
+  .milu-water-wave-back,
+  .milu-lyric-dot {
+    animation: none !important;
+  }
+}
